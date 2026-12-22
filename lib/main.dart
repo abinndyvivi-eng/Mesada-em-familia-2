@@ -133,7 +133,23 @@ class AuthService {
     final baseSlug = name
         .toLowerCase()
         .replaceAll(RegExp(r'[^a-z0-9]+'), '-')
-        .replaceAll(RegExp(r'^-+|-+
+        .replaceAll(RegExp(r'^-+|-+$'), '');
+    final slug = (baseSlug.isEmpty ? 'familia' : baseSlug) +
+        '-' + DateTime.now().millisecondsSinceEpoch.toString();
+    final result = await _request(
+      'organization/create',
+      body: {'name': name.trim(), 'slug': slug},
+      authenticated: true,
+    );
+    final organization = result['organization'];
+    final id = result['id'] ?? (organization is Map ? organization['id'] : null);
+    if (id == null) {
+      throw Exception('A conta foi criada, mas não conseguimos confirmar a família. Entre novamente para continuar.');
+    }
+    return id.toString();
+  }
+
+  Future<void> signIn({required String email, required String password}) async {
     await _request('sign-in/email', body: {
       'email': email.trim().toLowerCase(),
       'password': password,
@@ -178,10 +194,11 @@ class AuthService {
 }
 
 class FamilyLocalData {
-  static Future<void> save({required String family, required String admin}) async {
+  static Future<void> save({required String family, required String admin, required String organizationId}) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString('family_name', family.trim());
     await prefs.setString('admin_name', admin.trim());
+    await prefs.setString('organization_id', organizationId);
   }
 
   static Future<String> familyName() async {
@@ -433,8 +450,10 @@ class _CreateFamilyPageState extends State<CreateFamilyPage> {
     }
     setState(() => loading = true);
     try {
-      await AuthService().signUp(name: adminName.text.trim(), email: email.text, password: password.text);
-      await FamilyLocalData.save(family: familyName.text, admin: adminName.text);
+      final auth = AuthService();
+      await auth.signUp(name: adminName.text.trim(), email: email.text, password: password.text);
+      final organizationId = await auth.createOrganization(familyName.text.trim());
+      await FamilyLocalData.save(family: familyName.text, admin: adminName.text, organizationId: organizationId);
       if (!mounted) return;
       Navigator.of(context).pushAndRemoveUntil(
         MaterialPageRoute(builder: (_) => const AdminHomePage()),
