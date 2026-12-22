@@ -261,13 +261,13 @@ class FamilyCard extends StatelessWidget {
 
 class MascotCard extends StatelessWidget {
   const MascotCard({super.key});
-  @override Widget build(BuildContext context)=>Container(padding:const EdgeInsets.all(17),decoration:BoxDecoration(color:Colors.white,borderRadius:BorderRadius.circular(22)),child:const Row(children:[Text('🐷',style:TextStyle(fontSize:48)),SizedBox(width:15),Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text('Seu porquinho companheiro',style:TextStyle(color:ink,fontWeight:FontWeight.w800)),SizedBox(height:4),Text('Cuide das suas conquistas e desbloqueie novos mascotes!',style:TextStyle(color:muted,fontSize:12))]))]));
+  @override Widget build(BuildContext context)=>Container(padding:const EdgeInsets.all(17),decoration:BoxDecoration(color:Colors.white,borderRadius:BorderRadius.circular(22)),child:const Row(children:[CircleAvatar(radius:25,backgroundColor:paleLilac,child:Icon(Icons.pets_outlined,color:lilac,size:26)),SizedBox(width:15),Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text('Meu pet',style:TextStyle(color:ink,fontWeight:FontWeight.w800)),SizedBox(height:4),Text('Tudo sobre seu mascote ficará reunido nesta página.',style:TextStyle(color:muted,fontSize:12))]))]));
 }
 
 class BrandMark extends StatelessWidget {
   const BrandMark({super.key});
   @override Widget build(BuildContext context)=>Column(children:[
-    Container(width:88,height:88,decoration:BoxDecoration(gradient:const LinearGradient(colors:[Color(0xFFE8DDF5),Color(0xFFFFF0D2)]),borderRadius:BorderRadius.circular(28)),child:const Center(child:Text('🐷',style:TextStyle(fontSize:48)))),
+    Container(width:88,height:88,decoration:BoxDecoration(gradient:const LinearGradient(colors:[Color(0xFFE8DDF5),Color(0xFFFFF0D2)]),borderRadius:BorderRadius.circular(28)),child:const Center(child:Icon(Icons.pets_outlined,color:lilac,size:46))),
     const SizedBox(height:12),const Text('Mesada em Família',style:TextStyle(fontSize:21,fontWeight:FontWeight.w900,color:ink)),
     const Text('CRESCENDO JUNTOS',style:TextStyle(letterSpacing:2,fontSize:9,color:gold,fontWeight:FontWeight.w800)),
   ]);
