@@ -154,7 +154,7 @@ class AdminHomePage extends StatelessWidget {
       const SizedBox(height: 18),
       const SectionTitle('Gerenciar família', trailing: 'ACESSOS'),
       GridView.count(shrinkWrap: true, physics: const NeverScrollableScrollPhysics(), crossAxisCount: 2, mainAxisSpacing: 12, crossAxisSpacing: 12, childAspectRatio: 1.18, children: [
-        MenuTile(icon: Icons.admin_panel_settings_outlined, title: 'Convidar administrador', color: paleLilac, onTap: ()=>push(context,const InvitePage(isAdmin:true))),
+        MenuTile(icon: Icons.admin_panel_settings_outlined, title: 'Adicionar administrador', color: paleLilac, onTap: ()=>push(context,const InvitePage(isAdmin:true))),
         MenuTile(icon: Icons.child_care_rounded, title: 'Adicionar filho', color: const Color(0xFFFFF2D9), onTap: ()=>push(context,const InvitePage(isAdmin:false))),
         MenuTile(icon: Icons.checklist_rounded, title: 'Tarefas da casa', color: const Color(0xFFEAF3EC)),
         MenuTile(icon: Icons.school_outlined, title: 'Responsabilidades escolares', color: const Color(0xFFE9F0FA)),
@@ -211,7 +211,7 @@ class InvitePage extends StatelessWidget {
   const InvitePage({super.key, required this.isAdmin});
   @override Widget build(BuildContext context) {
     final role = isAdmin ? 'administrador' : 'filho(a)';
-    return Scaffold(appBar:AppBar(title:Text(isAdmin?'Convidar administrador':'Adicionar filho',style:const TextStyle(fontWeight:FontWeight.w800))),
+    return Scaffold(appBar:AppBar(title:Text(isAdmin?'Adicionar administrador':'Adicionar filho',style:const TextStyle(fontWeight:FontWeight.w800))),
       body:ListView(padding:const EdgeInsets.all(22),children:[
         StepPill(step:'NOVO ACESSO',title:'Criar acesso para $role'),
         const SizedBox(height:20),
@@ -261,13 +261,13 @@ class FamilyCard extends StatelessWidget {
 
 class MascotCard extends StatelessWidget {
   const MascotCard({super.key});
-  @override Widget build(BuildContext context)=>Container(padding:const EdgeInsets.all(17),decoration:BoxDecoration(color:Colors.white,borderRadius:BorderRadius.circular(22)),child:const Row(children:[CircleAvatar(radius:25,backgroundColor:paleLilac,child:Icon(Icons.pets_outlined,color:lilac,size:26)),SizedBox(width:15),Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text('Meu pet',style:TextStyle(color:ink,fontWeight:FontWeight.w800)),SizedBox(height:4),Text('Tudo sobre seu mascote ficará reunido nesta página.',style:TextStyle(color:muted,fontSize:12))]))]));
+  @override Widget build(BuildContext context)=>Container(padding:const EdgeInsets.all(17),decoration:BoxDecoration(color:Colors.white,borderRadius:BorderRadius.circular(22)),child:const Row(children:[CircleAvatar(radius:25,backgroundColor:paleLilac,child:Text('Pet',style:TextStyle(color:lilac,fontWeight:FontWeight.w900,fontSize:11))),SizedBox(width:15),Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text('Meu pet',style:TextStyle(color:ink,fontWeight:FontWeight.w800)),SizedBox(height:4),Text('Tudo sobre seu mascote ficará reunido nesta página.',style:TextStyle(color:muted,fontSize:12))]))]));
 }
 
 class BrandMark extends StatelessWidget {
   const BrandMark({super.key});
   @override Widget build(BuildContext context)=>Column(children:[
-    Container(width:88,height:88,decoration:BoxDecoration(gradient:const LinearGradient(colors:[Color(0xFFE8DDF5),Color(0xFFFFF0D2)]),borderRadius:BorderRadius.circular(28)),child:const Center(child:Icon(Icons.pets_outlined,color:lilac,size:46))),
+    Container(width:88,height:88,decoration:BoxDecoration(gradient:const LinearGradient(colors:[Color(0xFFE8DDF5),Color(0xFFFFF0D2)]),borderRadius:BorderRadius.circular(28)),child:const Center(child:Text('Mascote',style:TextStyle(color:lilac,fontWeight:FontWeight.w800,fontSize:12)))),
     const SizedBox(height:12),const Text('Mesada em Família',style:TextStyle(fontSize:21,fontWeight:FontWeight.w900,color:ink)),
     const Text('CRESCENDO JUNTOS',style:TextStyle(letterSpacing:2,fontSize:9,color:gold,fontWeight:FontWeight.w800)),
   ]);
