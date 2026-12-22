@@ -54,7 +54,7 @@ class _SplashPageState extends State<SplashPage> with SingleTickerProviderStateM
           SizedBox(height: 150, child: Stack(alignment: Alignment.center, children: [
             Transform.translate(offset: Offset(-76, -lifting * 42), child: Opacity(opacity: t < .08 ? 0 : 1, child: const Text('💰', style: TextStyle(fontSize: 43)))),
             Transform.translate(offset: Offset(76, -lifting * 42), child: Opacity(opacity: t < .08 ? 0 : 1, child: const Text('💰', style: TextStyle(fontSize: 43)))),
-            Transform.translate(offset: Offset(shake, t < .2 ? 12 : (t > .58 ? -lifting * 4 : 0)), child: Transform.scale(scale: 1 + (t > .58 && t < .8 ? .04 : 0), child: const Text('🐷', style: TextStyle(fontSize: 100)))),
+            Transform.translate(offset: Offset(shake, t < .2 ? 12 : (t > .58 ? -lifting * 4 : 0)), child: Transform.scale(scale: 1 + (t > .58 && t < .8 ? .04 : 0), child: const Icon(Icons.star_rounded, size: 92, color: gold))),
             if (t > .58) Positioned(top: 0, child: Opacity(opacity: lifting, child: const Text('✨  ✨  ✨', style: TextStyle(fontSize: 24)))),
           ])),
           const SizedBox(height: 25),
@@ -165,14 +165,13 @@ class AdminHomePage extends StatelessWidget {
         MenuTile(icon: Icons.account_balance_wallet_outlined, title: 'Carteiras', color: const Color(0xFFFFF2D9)),
         MenuTile(icon: Icons.star_outline_rounded, title: 'Bônus escolares', color: paleLilac),
         MenuTile(icon: Icons.card_giftcard_outlined, title: 'Recompensas', color: const Color(0xFFEAF3EC)),
-        MenuTile(icon: Icons.storefront_outlined, title: 'Brechó da família', color: const Color(0xFFE9F0FA)),
-        MenuTile(icon: Icons.flag_outlined, title: 'Metas', color: paleLilac),
         MenuTile(icon: Icons.receipt_long_outlined, title: 'Histórico', color: const Color(0xFFFFF2D9)),
+        MenuTile(icon: Icons.pets_outlined, title: 'Meu pet', color: paleLilac),
       ]),
       const SizedBox(height: 20),
       const SectionTitle('Personalização'),
       Row(children: [
-        Expanded(child: MenuTile(icon: Icons.pets_outlined, title: 'Mascotes', color: paleLilac)),
+        Expanded(child: MenuTile(icon: Icons.pets_outlined, title: 'Meu pet', color: paleLilac)),
         const SizedBox(width: 12),
         Expanded(child: MenuTile(icon: Icons.settings_outlined, title: 'Configurações', color: const Color(0xFFE9F0FA))),
       ]),
@@ -196,10 +195,9 @@ class ChildHomePage extends StatelessWidget {
       GridView.count(shrinkWrap:true, physics:const NeverScrollableScrollPhysics(), crossAxisCount:2, crossAxisSpacing:12, mainAxisSpacing:12, childAspectRatio:1.15, children:[
         MenuTile(icon:Icons.check_circle_outline,title:'Minhas tarefas',color:paleLilac),
         MenuTile(icon:Icons.school_outlined,title:'Escola',color:const Color(0xFFE9F0FA)),
-        MenuTile(icon:Icons.flag_outlined,title:'Minhas metas',color:const Color(0xFFFFF2D9)),
         MenuTile(icon:Icons.card_giftcard_outlined,title:'Recompensas',color:const Color(0xFFEAF3EC)),
-        MenuTile(icon:Icons.storefront_outlined,title:'Brechó',color:paleLilac),
         MenuTile(icon:Icons.receipt_long_outlined,title:'Meu histórico',color:const Color(0xFFFFF2D9)),
+        MenuTile(icon:Icons.pets_outlined,title:'Meu pet',color:paleLilac),
       ]),
       const SizedBox(height:20),
       const SectionTitle('Meu mascote'),
@@ -276,7 +274,7 @@ class BrandMark extends StatelessWidget {
 }
 class BrandMini extends StatelessWidget {
   const BrandMini({super.key});
-  @override Widget build(BuildContext context)=>const Row(children:[Text('🐷',style:TextStyle(fontSize:24)),SizedBox(width:8),Text('Mesada em Família',style:TextStyle(fontSize:15,fontWeight:FontWeight.w900,color:ink))]);
+  @override Widget build(BuildContext context)=>const Row(children:[Icon(Icons.star_rounded,color:gold,size:24),SizedBox(width:8),Text('Mesada em Família',style:TextStyle(fontSize:15,fontWeight:FontWeight.w900,color:ink))]);
 }
 class FieldLabel extends StatelessWidget {
   final String text; const FieldLabel(this.text,{super.key});
