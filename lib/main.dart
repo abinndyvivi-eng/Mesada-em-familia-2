@@ -1,302 +1,838 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
 
-void main() => runApp(const MesadaApp());
+void main() {
+  WidgetsFlutterBinding.ensureInitialized();
+  runApp(const MesadaApp());
+}
 
-const ink = Color(0xFF40384E);
-const muted = Color(0xFF8D8498);
-const lilac = Color(0xFF9A83C7);
-const paleLilac = Color(0xFFF0EAF8);
-const cream = Color(0xFFFFFCF6);
-const gold = Color(0xFFD6B56F);
-const green = Color(0xFF79A88D);
+const ink = Color(0xFF37333B);
+const muted = Color(0xFF88818A);
+const gold = Color(0xFFC5A45D);
+const goldDark = Color(0xFFA9853F);
+const goldPale = Color(0xFFFFFAEF);
+const line = Color(0xFFE8D9B7);
+const paper = Colors.white;
 
 class MesadaApp extends StatelessWidget {
   const MesadaApp({super.key});
+
   @override
   Widget build(BuildContext context) => MaterialApp(
-    debugShowCheckedModeBanner: false,
-    title: 'Mesada em Família',
-    theme: ThemeData(
-      useMaterial3: true,
-      scaffoldBackgroundColor: cream,
-      colorScheme: ColorScheme.fromSeed(seedColor: lilac, surface: cream),
-      fontFamily: 'Roboto',
-      appBarTheme: const AppBarTheme(backgroundColor: cream, foregroundColor: ink, elevation: 0),
-    ),
-    home: const SplashPage(),
-  );
+        debugShowCheckedModeBanner: false,
+        title: 'Mesada em Família',
+        theme: ThemeData(
+          useMaterial3: true,
+          scaffoldBackgroundColor: paper,
+          colorScheme: ColorScheme.fromSeed(seedColor: gold, surface: paper),
+          fontFamily: 'Roboto',
+          appBarTheme: const AppBarTheme(
+            backgroundColor: paper,
+            foregroundColor: ink,
+            elevation: 0,
+            centerTitle: false,
+          ),
+          inputDecorationTheme: InputDecorationTheme(
+            filled: true,
+            fillColor: Colors.white,
+            hintStyle: const TextStyle(color: Color(0xFFAAA4A9), fontSize: 14),
+            contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 17),
+            enabledBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(15),
+              borderSide: const BorderSide(color: line),
+            ),
+            focusedBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(15),
+              borderSide: const BorderSide(color: gold, width: 1.6),
+            ),
+            errorBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(15),
+              borderSide: const BorderSide(color: Colors.redAccent),
+            ),
+            focusedErrorBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(15),
+              borderSide: const BorderSide(color: Colors.redAccent),
+            ),
+          ),
+        ),
+        home: const SplashPage(),
+      );
+}
+
+class AuthService {
+  static const String baseUrl =
+      'https://ep-wild-dawn-bnxdu2ps.neonauth.c-10.us-east-2.aws.neon.tech/mesada/auth';
+  static const FlutterSecureStorage _storage = FlutterSecureStorage();
+  static const String _cookieKey = 'neon_auth_cookie';
+
+  Future<String?> _cookie() => _storage.read(key: _cookieKey);
+
+  Future<void> _saveCookie(http.Response response) async {
+    final raw = response.headers.entries
+        .where((entry) => entry.key.toLowerCase() == 'set-cookie')
+        .map((entry) => entry.value)
+        .join(',');
+    final matches = RegExp(
+      r'((?:__Secure-)?better-auth\.session_token=[^;,\s]+)',
+    ).allMatches(raw).map((match) => match.group(1)!).toList();
+    if (matches.isNotEmpty) {
+      await _storage.write(key: _cookieKey, value: matches.join('; '));
+    }
+  }
+
+  Future<Map<String, dynamic>> _request(
+    String path, {
+    required Map<String, dynamic> body,
+    bool authenticated = false,
+  }) async {
+    final headers = <String, String>{'Content-Type': 'application/json'};
+    if (authenticated) {
+      final cookie = await _cookie();
+      if (cookie == null || cookie.isEmpty) {
+        throw Exception('Sua sessão terminou. Entre novamente.');
+      }
+      headers['Cookie'] = cookie;
+    }
+    final response = await http.post(
+      Uri.parse('$baseUrl/$path'),
+      headers: headers,
+      body: jsonEncode(body),
+    );
+    await _saveCookie(response);
+    final decoded = response.body.isEmpty
+        ? <String, dynamic>{}
+        : (jsonDecode(response.body) as Map<String, dynamic>);
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      final message = decoded['message'] ?? decoded['error'] ?? 'Não foi possível concluir o acesso.';
+      throw Exception(message.toString());
+    }
+    return decoded;
+  }
+
+  Future<void> signUp({
+    required String name,
+    required String email,
+    required String password,
+  }) async {
+    await _request('sign-up/email', body: {
+      'name': name,
+      'email': email.trim().toLowerCase(),
+      'password': password,
+    });
+    final cookie = await _cookie();
+    if (cookie == null || cookie.isEmpty) {
+      throw Exception('A conta foi criada, mas a sessão não foi iniciada. Tente entrar com seu e-mail e senha.');
+    }
+  }
+
+  Future<void> signIn({required String email, required String password}) async {
+    await _request('sign-in/email', body: {
+      'email': email.trim().toLowerCase(),
+      'password': password,
+    });
+    final cookie = await _cookie();
+    if (cookie == null || cookie.isEmpty) {
+      throw Exception('O servidor não retornou uma sessão. Tente novamente.');
+    }
+  }
+
+  Future<bool> hasSession() async {
+    final cookie = await _cookie();
+    if (cookie == null || cookie.isEmpty) return false;
+    try {
+      final response = await http.get(
+        Uri.parse('$baseUrl/get-session'),
+        headers: {'Cookie': cookie},
+      );
+      if (response.statusCode == 200 && response.body.isNotEmpty && response.body != 'null') {
+        final data = jsonDecode(response.body);
+        return data is Map && data['user'] != null;
+      }
+    } catch (_) {
+      return false;
+    }
+    return false;
+  }
+
+  Future<void> signOut() async {
+    final cookie = await _cookie();
+    if (cookie != null) {
+      try {
+        await http.post(
+          Uri.parse('$baseUrl/sign-out'),
+          headers: {'Cookie': cookie, 'Content-Type': 'application/json'},
+          body: '{}',
+        );
+      } catch (_) {}
+    }
+    await _storage.delete(key: _cookieKey);
+  }
+}
+
+class FamilyLocalData {
+  static Future<void> save({required String family, required String admin}) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('family_name', family.trim());
+    await prefs.setString('admin_name', admin.trim());
+  }
+
+  static Future<String> familyName() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getString('family_name') ?? 'Minha família';
+  }
+
+  static Future<String> adminName() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getString('admin_name') ?? 'Administrador';
+  }
 }
 
 class SplashPage extends StatefulWidget {
   const SplashPage({super.key});
-  @override State<SplashPage> createState() => _SplashPageState();
+  @override
+  State<SplashPage> createState() => _SplashPageState();
 }
+
 class _SplashPageState extends State<SplashPage> with SingleTickerProviderStateMixin {
   late final AnimationController controller;
-  @override void initState() {
+
+  @override
+  void initState() {
     super.initState();
     controller = AnimationController(vsync: this, duration: const Duration(seconds: 5))..forward();
-    Future.delayed(const Duration(seconds: 5), () {
-      if (mounted) Navigator.of(context).pushReplacement(MaterialPageRoute(builder: (_) => const LoginPage()));
-    });
+    _continue();
   }
-  @override void dispose() { controller.dispose(); super.dispose(); }
-  @override Widget build(BuildContext context) => Scaffold(
-    backgroundColor: Colors.white,
-    body: AnimatedBuilder(animation: controller, builder: (context, _) {
-      final t = controller.value;
-      final lifting = ((t - .58) / .22).clamp(0.0, 1.0);
-      final shake = t > .38 && t < .62 ? (t * 95).remainder(2) == 0 ? 3.0 : -3.0 : 0.0;
-      final titleOpacity = ((t - .78) / .18).clamp(0.0, 1.0);
-      return Stack(alignment: Alignment.center, children: [
-        Positioned(top: 90, child: Opacity(opacity: t > .72 ? 1 : 0, child: const Text('✦     ✧       ✦', style: TextStyle(color: gold, fontSize: 25)))),
-        Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-          SizedBox(height: 150, child: Stack(alignment: Alignment.center, children: [
-            Transform.translate(offset: Offset(-76, -lifting * 42), child: Opacity(opacity: t < .08 ? 0 : 1, child: const Text('💰', style: TextStyle(fontSize: 43)))),
-            Transform.translate(offset: Offset(76, -lifting * 42), child: Opacity(opacity: t < .08 ? 0 : 1, child: const Text('💰', style: TextStyle(fontSize: 43)))),
-            Transform.translate(offset: Offset(shake, t < .2 ? 12 : (t > .58 ? -lifting * 4 : 0)), child: Transform.scale(scale: 1 + (t > .58 && t < .8 ? .04 : 0), child: const Icon(Icons.star_rounded, size: 92, color: gold))),
-            if (t > .58) Positioned(top: 0, child: Opacity(opacity: lifting, child: const Text('✨  ✨  ✨', style: TextStyle(fontSize: 24)))),
-          ])),
-          const SizedBox(height: 25),
-          Opacity(opacity: titleOpacity, child: const Column(children: [
-            Text('Mesada em Família', style: TextStyle(color: ink, fontSize: 25, fontWeight: FontWeight.w900)),
-            SizedBox(height: 7),
-            Text('CRESCENDO JUNTOS', style: TextStyle(color: gold, fontSize: 10, letterSpacing: 2.4, fontWeight: FontWeight.w800)),
-          ])),
-        ]),
-      ]);
-    }),
-  );
+
+  Future<void> _continue() async {
+    await Future.delayed(const Duration(seconds: 5));
+    if (!mounted) return;
+    final signedIn = await AuthService().hasSession();
+    if (!mounted) return;
+    if (signedIn) {
+      Navigator.of(context).pushReplacement(MaterialPageRoute(builder: (_) => const AdminHomePage()));
+    } else {
+      Navigator.of(context).pushReplacement(MaterialPageRoute(builder: (_) => const LoginPage()));
+    }
+  }
+
+  @override
+  void dispose() {
+    controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        backgroundColor: Colors.white,
+        body: AnimatedBuilder(
+          animation: controller,
+          builder: (context, _) {
+            final t = controller.value;
+            final lift = Curves.easeOutBack.transform(((t - .48) / .28).clamp(0.0, 1.0));
+            final titleOpacity = ((t - .76) / .2).clamp(0.0, 1.0);
+            return Center(
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Transform.translate(
+                    offset: Offset(0, -lift * 10),
+                    child: Transform.scale(
+                      scale: 0.92 + (lift * .08),
+                      child: Image.asset(
+                        'assets/images/porquinho-original.webp',
+                        width: 270,
+                        height: 225,
+                        fit: BoxFit.contain,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 20),
+                  Opacity(
+                    opacity: titleOpacity,
+                    child: const Column(
+                      children: [
+                        Text('Mesada em Família',
+                            style: TextStyle(color: ink, fontSize: 25, fontWeight: FontWeight.w800)),
+                        SizedBox(height: 7),
+                        Text('CRESCENDO JUNTOS',
+                            style: TextStyle(color: goldDark, fontSize: 10, letterSpacing: 2.4, fontWeight: FontWeight.w800)),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            );
+          },
+        ),
+      );
 }
 
 class LoginPage extends StatefulWidget {
   const LoginPage({super.key});
-  @override State<LoginPage> createState() => _LoginPageState();
+  @override
+  State<LoginPage> createState() => _LoginPageState();
 }
+
 class _LoginPageState extends State<LoginPage> {
+  final email = TextEditingController();
+  final password = TextEditingController();
   bool showPassword = false;
-  final user = TextEditingController();
-  final pass = TextEditingController();
+  bool loading = false;
+
+  @override
+  void dispose() {
+    email.dispose();
+    password.dispose();
+    super.dispose();
+  }
+
+  Future<void> _login() async {
+    if (email.text.trim().isEmpty || password.text.isEmpty) {
+      showMessage(context, 'Digite seu e-mail e sua senha.');
+      return;
+    }
+    setState(() => loading = true);
+    try {
+      await AuthService().signIn(email: email.text, password: password.text);
+      if (!mounted) return;
+      Navigator.of(context).pushReplacement(MaterialPageRoute(builder: (_) => const AdminHomePage()));
+    } catch (error) {
+      if (mounted) showMessage(context, cleanError(error));
+    } finally {
+      if (mounted) setState(() => loading = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) => Scaffold(
-    body: SafeArea(child: Center(child: SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(26, 24, 26, 28),
-      child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 460), child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          const SizedBox(height: 12),
-          const BrandMark(),
-          const SizedBox(height: 25),
-          const Text('Sua família,\nseu jeitinho de crescer.', textAlign: TextAlign.center,
-            style: TextStyle(fontSize: 27, height: 1.15, fontWeight: FontWeight.w800, color: ink)),
-          const SizedBox(height: 9),
-          const Text('Organize tarefas, mesada e conquistas em um só lugar.',
-            textAlign: TextAlign.center, style: TextStyle(color: muted, fontSize: 14)),
-          const SizedBox(height: 30),
-          const Text('Entrar na minha família', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800, color: ink)),
-          const SizedBox(height: 17),
-          const FieldLabel('Usuário ou e-mail'),
-          TextField(controller: user, decoration: fieldDecoration('Digite seu usuário ou e-mail', Icons.person_outline)),
-          const SizedBox(height: 15),
-          const FieldLabel('Senha'),
-          TextField(controller: pass, obscureText: !showPassword, decoration: fieldDecoration('Digite sua senha',
-            Icons.lock_outline, suffix: IconButton(onPressed: ()=>setState(()=>showPassword=!showPassword),
-              icon: Icon(showPassword ? Icons.visibility_off_outlined : Icons.visibility_outlined, color: muted)))),
-          Align(alignment: Alignment.centerRight, child: TextButton(onPressed: ()=>notice(context, 'Redefinição de senha será conectada na próxima etapa.'),
-            child: const Text('Esqueci minha senha', style: TextStyle(color: lilac, fontWeight: FontWeight.w700)))),
-          const SizedBox(height: 8),
-          PrimaryButton(text: 'Entrar', onTap: ()=>notice(context, 'O acesso será ativado quando conectarmos a autenticação.')),
-          const SizedBox(height: 12),
-          OutlinedButton(onPressed: ()=>Navigator.push(context, MaterialPageRoute(builder: (_)=>const CreateFamilyPage())),
-            style: OutlinedButton.styleFrom(foregroundColor: lilac, side: const BorderSide(color: lilac), padding: const EdgeInsets.symmetric(vertical: 16), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(17))),
-            child: const Text('Criar uma família', style: TextStyle(fontWeight: FontWeight.w800))),
-          const SizedBox(height: 26),
-          const Text('Um espaço para cuidar, aprender e conquistar juntos ✨', textAlign: TextAlign.center,
-            style: TextStyle(color: muted, fontSize: 12)),
-        ],
-      )),
-    ))),
-  );
+        body: SafeArea(
+          child: Center(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(25, 22, 25, 30),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 460),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    const SizedBox(height: 8),
+                    const BrandMark(),
+                    const SizedBox(height: 32),
+                    const Text('Bem-vindo de volta!',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(fontSize: 26, fontWeight: FontWeight.w800, color: ink)),
+                    const SizedBox(height: 8),
+                    const Text('Entre para cuidar da organização da sua família.',
+                        textAlign: TextAlign.center, style: TextStyle(color: muted, fontSize: 14)),
+                    const SizedBox(height: 30),
+                    const FieldLabel('E-mail'),
+                    TextField(
+                      controller: email,
+                      keyboardType: TextInputType.emailAddress,
+                      autocorrect: false,
+                      decoration: const InputDecoration(
+                        hintText: 'Digite seu e-mail',
+                        prefixIcon: Icon(Icons.mail_outline, color: goldDark),
+                      ),
+                    ),
+                    const SizedBox(height: 17),
+                    const FieldLabel('Senha'),
+                    TextField(
+                      controller: password,
+                      obscureText: !showPassword,
+                      decoration: InputDecoration(
+                        hintText: 'Digite sua senha',
+                        prefixIcon: const Icon(Icons.lock_outline, color: goldDark),
+                        suffixIcon: IconButton(
+                          onPressed: () => setState(() => showPassword = !showPassword),
+                          icon: Icon(showPassword ? Icons.visibility_off_outlined : Icons.visibility_outlined, color: muted),
+                        ),
+                      ),
+                      onSubmitted: (_) => _login(),
+                    ),
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: TextButton(
+                        onPressed: () => showMessage(context, 'A recuperação de senha será incluída na próxima etapa.'),
+                        child: const Text('Esqueci minha senha', style: TextStyle(color: goldDark, fontWeight: FontWeight.w700)),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    GoldButton(text: 'Entrar', loading: loading, onPressed: _login),
+                    const SizedBox(height: 13),
+                    OutlinedButton(
+                      onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const CreateFamilyPage())),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: ink,
+                        side: const BorderSide(color: gold, width: 1.2),
+                        padding: const EdgeInsets.symmetric(vertical: 16),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                      ),
+                      child: const Text('Criar minha família', style: TextStyle(fontWeight: FontWeight.w800)),
+                    ),
+                    const SizedBox(height: 26),
+                    const Text('Um espaço para cuidar, aprender e conquistar juntos.',
+                        textAlign: TextAlign.center, style: TextStyle(color: muted, fontSize: 12)),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
 }
 
-class CreateFamilyPage extends StatelessWidget {
+class CreateFamilyPage extends StatefulWidget {
   const CreateFamilyPage({super.key});
-  @override Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Criar minha família', style: TextStyle(fontWeight: FontWeight.w800))),
-    body: SafeArea(child: ListView(padding: const EdgeInsets.all(22), children: [
-      const StepPill(step: 'ETAPA 1 DE 2', title: 'Vamos começar pela família'),
-      const SizedBox(height: 22),
-      const FieldLabel('Seu nome'),
-      TextField(decoration: fieldDecoration('Como podemos te chamar?', Icons.person_outline)),
-      const SizedBox(height: 16),
-      const FieldLabel('Nome da família'),
-      TextField(decoration: fieldDecoration('Ex.: Família Oliveira', Icons.home_outlined)),
-      const SizedBox(height: 16),
-      const FieldLabel('Crie seu nome de usuário'),
-      TextField(decoration: fieldDecoration('Escolha um usuário', Icons.alternate_email)),
-      const SizedBox(height: 16),
-      const FieldLabel('Crie uma senha'),
-      TextField(obscureText: true, decoration: fieldDecoration('Mínimo de 8 caracteres', Icons.lock_outline)),
-      const SizedBox(height: 25),
-      PrimaryButton(text: 'Continuar', onTap: ()=>notice(context, 'O cadastro será conectado à autenticação segura.')),
-      const SizedBox(height: 12),
-      const Text('Você será o administrador principal da família.', textAlign: TextAlign.center, style: TextStyle(color: muted, fontSize: 12)),
-    ])),
-  );
+  @override
+  State<CreateFamilyPage> createState() => _CreateFamilyPageState();
 }
 
-class AdminHomePage extends StatelessWidget {
+class _CreateFamilyPageState extends State<CreateFamilyPage> {
+  final adminName = TextEditingController();
+  final familyName = TextEditingController();
+  final email = TextEditingController();
+  final password = TextEditingController();
+  final confirm = TextEditingController();
+  bool showPassword = false;
+  bool loading = false;
+
+  @override
+  void dispose() {
+    adminName.dispose();
+    familyName.dispose();
+    email.dispose();
+    password.dispose();
+    confirm.dispose();
+    super.dispose();
+  }
+
+  Future<void> _create() async {
+    if ([adminName.text, familyName.text, email.text, password.text, confirm.text].any((v) => v.trim().isEmpty)) {
+      showMessage(context, 'Preencha todos os campos para continuar.');
+      return;
+    }
+    if (!email.text.contains('@')) {
+      showMessage(context, 'Digite um e-mail válido.');
+      return;
+    }
+    if (password.text.length < 8) {
+      showMessage(context, 'A senha precisa ter pelo menos 8 caracteres.');
+      return;
+    }
+    if (password.text != confirm.text) {
+      showMessage(context, 'As senhas não coincidem.');
+      return;
+    }
+    setState(() => loading = true);
+    try {
+      await AuthService().signUp(name: adminName.text.trim(), email: email.text, password: password.text);
+      await FamilyLocalData.save(family: familyName.text, admin: adminName.text);
+      if (!mounted) return;
+      Navigator.of(context).pushAndRemoveUntil(
+        MaterialPageRoute(builder: (_) => const AdminHomePage()),
+        (route) => false,
+      );
+    } catch (error) {
+      if (mounted) showMessage(context, cleanError(error));
+    } finally {
+      if (mounted) setState(() => loading = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        appBar: AppBar(title: const Text('Criar minha família', style: TextStyle(fontWeight: FontWeight.w800))),
+        body: SafeArea(
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(22, 12, 22, 28),
+            children: [
+              const StepHeading(step: 'PRIMEIRO ACESSO', title: 'Vamos criar seu espaço'),
+              const SizedBox(height: 22),
+              const FieldLabel('Seu nome'),
+              TextField(controller: adminName, textCapitalization: TextCapitalization.words,
+                  decoration: const InputDecoration(hintText: 'Como podemos te chamar?', prefixIcon: Icon(Icons.person_outline, color: goldDark))),
+              const SizedBox(height: 16),
+              const FieldLabel('Nome da família'),
+              TextField(controller: familyName, textCapitalization: TextCapitalization.words,
+                  decoration: const InputDecoration(hintText: 'Ex.: Família Oliveira', prefixIcon: Icon(Icons.home_outlined, color: goldDark))),
+              const SizedBox(height: 16),
+              const FieldLabel('E-mail do administrador principal'),
+              TextField(controller: email, keyboardType: TextInputType.emailAddress, autocorrect: false,
+                  decoration: const InputDecoration(hintText: 'voce@exemplo.com', prefixIcon: Icon(Icons.mail_outline, color: goldDark))),
+              const SizedBox(height: 16),
+              const FieldLabel('Crie sua senha'),
+              TextField(controller: password, obscureText: !showPassword,
+                  decoration: InputDecoration(hintText: 'Mínimo de 8 caracteres', prefixIcon: const Icon(Icons.lock_outline, color: goldDark),
+                    suffixIcon: IconButton(onPressed: () => setState(() => showPassword = !showPassword),
+                      icon: Icon(showPassword ? Icons.visibility_off_outlined : Icons.visibility_outlined, color: muted)))),
+              const SizedBox(height: 16),
+              const FieldLabel('Confirme sua senha'),
+              TextField(controller: confirm, obscureText: true,
+                  decoration: const InputDecoration(hintText: 'Digite a senha novamente', prefixIcon: Icon(Icons.lock_outline, color: goldDark))),
+              const SizedBox(height: 25),
+              GoldButton(text: 'Criar família e continuar', loading: loading, onPressed: _create),
+              const SizedBox(height: 14),
+              const Text('Você será o administrador principal. Sua conta será criada com e-mail e senha.',
+                  textAlign: TextAlign.center, style: TextStyle(color: muted, fontSize: 12, height: 1.4)),
+            ],
+          ),
+        ),
+      );
+}
+
+class AdminHomePage extends StatefulWidget {
   const AdminHomePage({super.key});
-  @override Widget build(BuildContext context) => DashboardShell(
-    title: 'Área do administrador', subtitle: 'Tudo organizado por aqui.',
-    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      const FamilyCard(),
-      const SizedBox(height: 18),
-      const SectionTitle('Gerenciar família', trailing: 'ACESSOS'),
-      GridView.count(shrinkWrap: true, physics: const NeverScrollableScrollPhysics(), crossAxisCount: 2, mainAxisSpacing: 12, crossAxisSpacing: 12, childAspectRatio: 1.18, children: [
-        MenuTile(icon: Icons.admin_panel_settings_outlined, title: 'Adicionar administrador', color: paleLilac, onTap: ()=>push(context,const InvitePage(isAdmin:true))),
-        MenuTile(icon: Icons.child_care_rounded, title: 'Adicionar filho', color: const Color(0xFFFFF2D9), onTap: ()=>push(context,const InvitePage(isAdmin:false))),
-        MenuTile(icon: Icons.checklist_rounded, title: 'Tarefas da casa', color: const Color(0xFFEAF3EC)),
-        MenuTile(icon: Icons.school_outlined, title: 'Responsabilidades escolares', color: const Color(0xFFE9F0FA)),
-      ]),
-      const SizedBox(height: 20),
-      const SectionTitle('Dinheiro e conquistas'),
-      GridView.count(shrinkWrap: true, physics: const NeverScrollableScrollPhysics(), crossAxisCount: 2, mainAxisSpacing: 12, crossAxisSpacing: 12, childAspectRatio: 1.18, children: [
-        MenuTile(icon: Icons.account_balance_wallet_outlined, title: 'Carteiras', color: const Color(0xFFFFF2D9)),
-        MenuTile(icon: Icons.star_outline_rounded, title: 'Bônus escolares', color: paleLilac),
-        MenuTile(icon: Icons.card_giftcard_outlined, title: 'Recompensas', color: const Color(0xFFEAF3EC)),
-        MenuTile(icon: Icons.receipt_long_outlined, title: 'Histórico', color: const Color(0xFFFFF2D9)),
-        MenuTile(icon: Icons.pets_outlined, title: 'Meu pet', color: paleLilac),
-      ]),
-      const SizedBox(height: 20),
-      const SectionTitle('Personalização'),
-      Row(children: [
-        Expanded(child: MenuTile(icon: Icons.pets_outlined, title: 'Meu pet', color: paleLilac)),
-        const SizedBox(width: 12),
-        Expanded(child: MenuTile(icon: Icons.settings_outlined, title: 'Configurações', color: const Color(0xFFE9F0FA))),
-      ]),
-    ]),
-  );
+  @override
+  State<AdminHomePage> createState() => _AdminHomePageState();
 }
 
-class ChildHomePage extends StatelessWidget {
-  const ChildHomePage({super.key});
-  @override Widget build(BuildContext context) => DashboardShell(
-    title: 'Meu cantinho', subtitle: 'Cada conquista conta! ✨',
-    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Container(width: double.infinity, padding: const EdgeInsets.all(20), decoration: BoxDecoration(gradient: const LinearGradient(colors:[Color(0xFFE9DDF7),Color(0xFFF9EED7)]), borderRadius: BorderRadius.circular(24)),
-        child: const Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text('Minha carteira', style: TextStyle(color: ink, fontWeight: FontWeight.w700)),
-          SizedBox(height: 8), Text('R$ 0,00', style: TextStyle(fontSize: 32, color: ink, fontWeight: FontWeight.w900)),
-          Text('Seu saldo aparece aqui 💜', style: TextStyle(color: muted, fontSize: 12)),
-        ])),
-      const SizedBox(height: 20),
-      const SectionTitle('Meu dia'),
-      GridView.count(shrinkWrap:true, physics:const NeverScrollableScrollPhysics(), crossAxisCount:2, crossAxisSpacing:12, mainAxisSpacing:12, childAspectRatio:1.15, children:[
-        MenuTile(icon:Icons.check_circle_outline,title:'Minhas tarefas',color:paleLilac),
-        MenuTile(icon:Icons.school_outlined,title:'Escola',color:const Color(0xFFE9F0FA)),
-        MenuTile(icon:Icons.card_giftcard_outlined,title:'Recompensas',color:const Color(0xFFEAF3EC)),
-        MenuTile(icon:Icons.receipt_long_outlined,title:'Meu histórico',color:const Color(0xFFFFF2D9)),
-        MenuTile(icon:Icons.pets_outlined,title:'Meu pet',color:paleLilac),
-      ]),
-      const SizedBox(height:20),
-      const SectionTitle('Meu mascote'),
-      const MascotCard(),
-    ]),
-  );
-}
+class _AdminHomePageState extends State<AdminHomePage> {
+  int selected = 0;
+  String family = 'Minha família';
+  String admin = 'Administrador';
 
-class InvitePage extends StatelessWidget {
-  final bool isAdmin;
-  const InvitePage({super.key, required this.isAdmin});
-  @override Widget build(BuildContext context) {
-    final role = isAdmin ? 'administrador' : 'filho(a)';
-    return Scaffold(appBar:AppBar(title:Text(isAdmin?'Adicionar administrador':'Adicionar filho',style:const TextStyle(fontWeight:FontWeight.w800))),
-      body:ListView(padding:const EdgeInsets.all(22),children:[
-        StepPill(step:'NOVO ACESSO',title:'Criar acesso para $role'),
-        const SizedBox(height:20),
-        const FieldLabel('Nome'),
-        TextField(decoration:fieldDecoration('Nome completo',Icons.person_outline)),
-        const SizedBox(height:15),
-        const FieldLabel('Nome de usuário'),
-        TextField(decoration:fieldDecoration('Será usado para entrar',Icons.alternate_email)),
-        const SizedBox(height:15),
-        const FieldLabel('Senha inicial'),
-        TextField(obscureText:true,decoration:fieldDecoration('Crie uma senha provisória',Icons.lock_outline)),
-        const SizedBox(height:15),
-        const FieldLabel('Família'),
-        Container(padding:const EdgeInsets.all(16),decoration:BoxDecoration(color:paleLilac,borderRadius:BorderRadius.circular(15)),child:const Row(children:[Icon(Icons.home_outlined,color:lilac),SizedBox(width:10),Text('Vinculado à família atual',style:TextStyle(color:ink,fontWeight:FontWeight.w700))])),
-        const SizedBox(height:24),
-        PrimaryButton(text:'Criar acesso',onTap:()=>notice(context,'A criação de contas será ativada junto com o backend seguro.')),
-        const SizedBox(height:12),
-        const Text('Cada pessoa terá seu próprio usuário e senha. A senha será protegida pela autenticação; não ficará visível para outros membros.',style:TextStyle(color:muted,fontSize:12,height:1.4)),
-      ]));
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    final values = await Future.wait([FamilyLocalData.familyName(), FamilyLocalData.adminName()]);
+    if (mounted) setState(() { family = values[0]; admin = values[1]; });
+  }
+
+  Future<void> _logout() async {
+    await AuthService().signOut();
+    if (!mounted) return;
+    Navigator.of(context).pushAndRemoveUntil(MaterialPageRoute(builder: (_) => const LoginPage()), (route) => false);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final pages = [
+      AdminDashboard(familyName: family, adminName: admin, onOpen: _openSection),
+      const ActivitiesPreviewPage(),
+      ProfilePreviewPage(adminName: admin, onLogout: _logout),
+    ];
+    return Scaffold(
+      appBar: AppBar(
+        title: const BrandMini(),
+        actions: [
+          IconButton(onPressed: () => showMessage(context, 'As notificações serão ativadas em uma próxima etapa.'),
+              icon: const Icon(Icons.notifications_none_rounded, color: goldDark)),
+          const SizedBox(width: 8),
+        ],
+      ),
+      body: SafeArea(child: pages[selected]),
+      bottomNavigationBar: NavigationBar(
+        backgroundColor: Colors.white,
+        indicatorColor: goldPale,
+        elevation: 2,
+        selectedIndex: selected,
+        onDestinationSelected: (index) => setState(() => selected = index),
+        destinations: const [
+          NavigationDestination(icon: Icon(Icons.home_outlined), selectedIcon: Icon(Icons.home, color: goldDark), label: 'Início'),
+          NavigationDestination(icon: Icon(Icons.grid_view_outlined), selectedIcon: Icon(Icons.grid_view, color: goldDark), label: 'Atividades'),
+          NavigationDestination(icon: Icon(Icons.account_circle_outlined), selectedIcon: Icon(Icons.account_circle, color: goldDark), label: 'Perfil'),
+        ],
+      ),
+    );
+  }
+
+  void _openSection(String title, IconData icon) {
+    Navigator.push(context, MaterialPageRoute(builder: (_) => SectionPreviewPage(title: title, icon: icon)));
   }
 }
 
-class DashboardShell extends StatelessWidget {
-  final String title, subtitle;
-  final Widget child;
-  const DashboardShell({super.key,required this.title,required this.subtitle,required this.child});
-  @override Widget build(BuildContext context)=>Scaffold(
-    appBar:AppBar(title:const BrandMini(),actions:[IconButton(onPressed:()=>notice(context,'Notificações serão ativadas em uma próxima etapa.'),icon:const Icon(Icons.notifications_none_rounded)),const SizedBox(width:8)]),
-    body:SafeArea(child:ListView(padding:const EdgeInsets.fromLTRB(20,8,20,28),children:[
-      Text(title,style:const TextStyle(fontSize:25,fontWeight:FontWeight.w900,color:ink)),
-      const SizedBox(height:5),Text(subtitle,style:const TextStyle(color:muted)),
-      const SizedBox(height:20),child,
-    ])),
-    bottomNavigationBar:NavigationBar(backgroundColor:Colors.white,elevation:5,selectedIndex:0,onDestinationSelected:(i)=>notice(context,'Esta área será conectada em etapas.'),destinations:const[
-      NavigationDestination(icon:Icon(Icons.home_outlined),selectedIcon:Icon(Icons.home),label:'Início'),
-      NavigationDestination(icon:Icon(Icons.checklist_outlined),label:'Atividades'),
-      NavigationDestination(icon:Icon(Icons.account_circle_outlined),label:'Perfil'),
-    ]),
-  );
+class AdminDashboard extends StatelessWidget {
+  final String familyName;
+  final String adminName;
+  final void Function(String, IconData) onOpen;
+  const AdminDashboard({super.key, required this.familyName, required this.adminName, required this.onOpen});
+
+  @override
+  Widget build(BuildContext context) => ListView(
+        padding: const EdgeInsets.fromLTRB(20, 8, 20, 28),
+        children: [
+          Text('Olá, $adminName!', style: const TextStyle(fontSize: 25, fontWeight: FontWeight.w900, color: ink)),
+          const SizedBox(height: 5),
+          const Text('Sua família em um só lugar.', style: TextStyle(color: muted)),
+          const SizedBox(height: 20),
+          FamilyCard(familyName: familyName),
+          const SizedBox(height: 24),
+          const SectionTitle('Gerenciar família'),
+          GridView.count(
+            shrinkWrap: true, physics: const NeverScrollableScrollPhysics(),
+            crossAxisCount: 2, mainAxisSpacing: 12, crossAxisSpacing: 12, childAspectRatio: 1.25,
+            children: [
+              MenuTile(icon: Icons.admin_panel_settings_outlined, title: 'Adicionar administrador', onTap: () => onOpen('Adicionar administrador', Icons.admin_panel_settings_outlined)),
+              MenuTile(icon: Icons.child_care_rounded, title: 'Adicionar filho', onTap: () => onOpen('Adicionar filho', Icons.child_care_rounded)),
+              MenuTile(icon: Icons.checklist_rounded, title: 'Tarefas da casa', onTap: () => onOpen('Tarefas da casa', Icons.checklist_rounded)),
+              MenuTile(icon: Icons.school_outlined, title: 'Responsabilidades escolares', onTap: () => onOpen('Responsabilidades escolares', Icons.school_outlined)),
+            ],
+          ),
+          const SizedBox(height: 23),
+          const SectionTitle('Dinheiro e conquistas'),
+          GridView.count(
+            shrinkWrap: true, physics: const NeverScrollableScrollPhysics(),
+            crossAxisCount: 2, mainAxisSpacing: 12, crossAxisSpacing: 12, childAspectRatio: 1.25,
+            children: [
+              MenuTile(icon: Icons.account_balance_wallet_outlined, title: 'Carteiras', onTap: () => onOpen('Carteiras', Icons.account_balance_wallet_outlined)),
+              MenuTile(icon: Icons.stars_outlined, title: 'Bônus escolares', onTap: () => onOpen('Bônus escolares', Icons.stars_outlined)),
+              MenuTile(icon: Icons.card_giftcard_outlined, title: 'Recompensas', onTap: () => onOpen('Recompensas', Icons.card_giftcard_outlined)),
+              MenuTile(icon: Icons.receipt_long_outlined, title: 'Histórico', onTap: () => onOpen('Histórico', Icons.receipt_long_outlined)),
+              MenuTile(icon: Icons.pets_outlined, title: 'Meu pet', onTap: () => onOpen('Meu pet', Icons.pets_outlined)),
+              MenuTile(icon: Icons.settings_outlined, title: 'Configurações', onTap: () => onOpen('Configurações', Icons.settings_outlined)),
+            ],
+          ),
+        ],
+      );
+}
+
+class ActivitiesPreviewPage extends StatelessWidget {
+  const ActivitiesPreviewPage({super.key});
+  @override
+  Widget build(BuildContext context) => ListView(
+        padding: const EdgeInsets.all(20),
+        children: const [
+          Text('Atividades', style: TextStyle(fontSize: 25, fontWeight: FontWeight.w900, color: ink)),
+          SizedBox(height: 6),
+          Text('Acompanhe as áreas da rotina familiar.', style: TextStyle(color: muted)),
+          SizedBox(height: 20),
+          PreviewRow(icon: Icons.checklist_rounded, title: 'Tarefas da casa', subtitle: 'Rotina da manhã, tarde e noite'),
+          PreviewRow(icon: Icons.school_outlined, title: 'Responsabilidades escolares', subtitle: 'Materiais, atividades e compromissos'),
+          PreviewRow(icon: Icons.stars_outlined, title: 'Bônus escolares', subtitle: 'Reconheça o esforço na escola'),
+          PreviewRow(icon: Icons.card_giftcard_outlined, title: 'Recompensas', subtitle: 'Conquistas e recompensas da família'),
+        ],
+      );
+}
+
+class ProfilePreviewPage extends StatelessWidget {
+  final String adminName;
+  final VoidCallback onLogout;
+  const ProfilePreviewPage({super.key, required this.adminName, required this.onLogout});
+  @override
+  Widget build(BuildContext context) => ListView(
+        padding: const EdgeInsets.all(20),
+        children: [
+          const Text('Perfil', style: TextStyle(fontSize: 25, fontWeight: FontWeight.w900, color: ink)),
+          const SizedBox(height: 20),
+          Container(
+            padding: const EdgeInsets.all(18),
+            decoration: BoxDecoration(color: Colors.white, border: Border.all(color: line), borderRadius: BorderRadius.circular(20)),
+            child: Row(children: [
+              const CircleAvatar(radius: 28, backgroundColor: goldPale, child: Icon(Icons.person_outline, color: goldDark, size: 30)),
+              const SizedBox(width: 14),
+              Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(adminName, style: const TextStyle(color: ink, fontWeight: FontWeight.w800, fontSize: 16)),
+                const Text('Administrador principal', style: TextStyle(color: muted, fontSize: 12)),
+              ])),
+            ]),
+          ),
+          const SizedBox(height: 18),
+          const PreviewRow(icon: Icons.settings_outlined, title: 'Configurações', subtitle: 'Preferências do aplicativo'),
+          const SizedBox(height: 12),
+          OutlinedButton.icon(
+            onPressed: onLogout,
+            icon: const Icon(Icons.logout),
+            label: const Text('Sair da conta'),
+            style: OutlinedButton.styleFrom(foregroundColor: ink, side: const BorderSide(color: line), padding: const EdgeInsets.all(15)),
+          ),
+        ],
+      );
+}
+
+class SectionPreviewPage extends StatelessWidget {
+  final String title;
+  final IconData icon;
+  const SectionPreviewPage({super.key, required this.title, required this.icon});
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        appBar: AppBar(title: Text(title, style: const TextStyle(fontWeight: FontWeight.w800))),
+        body: ListView(
+          padding: const EdgeInsets.all(22),
+          children: [
+            Container(
+              padding: const EdgeInsets.all(22),
+              decoration: BoxDecoration(color: goldPale, border: Border.all(color: line), borderRadius: BorderRadius.circular(22)),
+              child: Column(children: [
+                Icon(icon, color: goldDark, size: 42),
+                const SizedBox(height: 12),
+                Text(title, style: const TextStyle(color: ink, fontSize: 21, fontWeight: FontWeight.w900)),
+                const SizedBox(height: 8),
+                const Text('Esta tela já está preparada para você avaliar o visual. As funções serão ativadas por etapas depois do seu teste.',
+                    textAlign: TextAlign.center, style: TextStyle(color: muted, height: 1.45)),
+              ]),
+            ),
+            const SizedBox(height: 22),
+            const PreviewRow(icon: Icons.auto_awesome_outlined, title: 'Área da família', subtitle: 'A estrutura visual será refinada com seu feedback'),
+          ],
+        ),
+      );
 }
 
 class FamilyCard extends StatelessWidget {
-  const FamilyCard({super.key});
-  @override Widget build(BuildContext context)=>Container(padding:const EdgeInsets.all(18),decoration:BoxDecoration(color:Colors.white,borderRadius:BorderRadius.circular(22),boxShadow:[BoxShadow(color:ink.withOpacity(.06),blurRadius:18,offset:const Offset(0,6))]),
-    child:Row(children:[Container(width:52,height:52,decoration:BoxDecoration(color:paleLilac,borderRadius:BorderRadius.circular(17)),child:const Icon(Icons.home_rounded,color:lilac,size:28)),const SizedBox(width:13),const Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text('Minha família',style:TextStyle(color:ink,fontWeight:FontWeight.w800,fontSize:16)),SizedBox(height:4),Text('Código de acesso aparecerá aqui',style:TextStyle(color:muted,fontSize:11))])),IconButton(onPressed:()=>notice(context,'O código da família será gerado automaticamente.'),icon:const Icon(Icons.copy_rounded,color:lilac))]));
-}
-
-class MascotCard extends StatelessWidget {
-  const MascotCard({super.key});
-  @override Widget build(BuildContext context)=>Container(padding:const EdgeInsets.all(17),decoration:BoxDecoration(color:Colors.white,borderRadius:BorderRadius.circular(22)),child:const Row(children:[CircleAvatar(radius:25,backgroundColor:paleLilac,child:Text('Pet',style:TextStyle(color:lilac,fontWeight:FontWeight.w900,fontSize:11))),SizedBox(width:15),Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text('Meu pet',style:TextStyle(color:ink,fontWeight:FontWeight.w800)),SizedBox(height:4),Text('Tudo sobre seu mascote ficará reunido nesta página.',style:TextStyle(color:muted,fontSize:12))]))]));
+  final String familyName;
+  const FamilyCard({super.key, required this.familyName});
+  @override
+  Widget build(BuildContext context) => Container(
+        padding: const EdgeInsets.all(18),
+        decoration: BoxDecoration(color: Colors.white, border: Border.all(color: gold, width: 1.2), borderRadius: BorderRadius.circular(21)),
+        child: Row(children: [
+          Container(width: 49, height: 49, decoration: BoxDecoration(color: goldPale, borderRadius: BorderRadius.circular(15)),
+              child: const Icon(Icons.home_rounded, color: goldDark, size: 27)),
+          const SizedBox(width: 13),
+          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(familyName, style: const TextStyle(color: ink, fontWeight: FontWeight.w800, fontSize: 16)),
+            const SizedBox(height: 4),
+            const Text('Família cadastrada', style: TextStyle(color: muted, fontSize: 11)),
+          ])),
+          const Icon(Icons.verified_outlined, color: goldDark),
+        ]),
+      );
 }
 
 class BrandMark extends StatelessWidget {
   const BrandMark({super.key});
-  @override Widget build(BuildContext context)=>Column(children:[
-    Container(width:88,height:88,decoration:BoxDecoration(gradient:const LinearGradient(colors:[Color(0xFFE8DDF5),Color(0xFFFFF0D2)]),borderRadius:BorderRadius.circular(28)),child:const Center(child:Text('Mascote',style:TextStyle(color:lilac,fontWeight:FontWeight.w800,fontSize:12)))),
-    const SizedBox(height:12),const Text('Mesada em Família',style:TextStyle(fontSize:21,fontWeight:FontWeight.w900,color:ink)),
-    const Text('CRESCENDO JUNTOS',style:TextStyle(letterSpacing:2,fontSize:9,color:gold,fontWeight:FontWeight.w800)),
-  ]);
+  @override
+  Widget build(BuildContext context) => Column(children: [
+        Image.asset('assets/images/porquinho-original.webp', width: 190, height: 155, fit: BoxFit.contain),
+        const SizedBox(height: 7),
+        const Text('Mesada em Família', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w900, color: ink)),
+        const Text('CRESCENDO JUNTOS', style: TextStyle(letterSpacing: 2, fontSize: 9, color: goldDark, fontWeight: FontWeight.w800)),
+      ]);
 }
+
 class BrandMini extends StatelessWidget {
   const BrandMini({super.key});
-  @override Widget build(BuildContext context)=>const Row(children:[Icon(Icons.star_rounded,color:gold,size:24),SizedBox(width:8),Text('Mesada em Família',style:TextStyle(fontSize:15,fontWeight:FontWeight.w900,color:ink))]);
+  @override
+  Widget build(BuildContext context) => const Row(children: [
+        Icon(Icons.account_balance_wallet_outlined, color: goldDark, size: 22),
+        SizedBox(width: 8),
+        Text('Mesada em Família', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w900, color: ink)),
+      ]);
 }
+
 class FieldLabel extends StatelessWidget {
-  final String text; const FieldLabel(this.text,{super.key});
-  @override Widget build(BuildContext context)=>Padding(padding:const EdgeInsets.only(bottom:8),child:Text(text,style:const TextStyle(color:ink,fontSize:13,fontWeight:FontWeight.w800)));
+  final String text;
+  const FieldLabel(this.text, {super.key});
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.only(bottom: 8),
+        child: Text(text, style: const TextStyle(color: ink, fontSize: 13, fontWeight: FontWeight.w800)),
+      );
 }
+
 class SectionTitle extends StatelessWidget {
-  final String text; final String? trailing; const SectionTitle(this.text,{super.key,this.trailing});
-  @override Widget build(BuildContext context)=>Padding(padding:const EdgeInsets.only(bottom:12),child:Row(children:[Expanded(child:Text(text,style:const TextStyle(fontSize:17,fontWeight:FontWeight.w900,color:ink))),if(trailing!=null)Text(trailing!,style:const TextStyle(fontSize:9,letterSpacing:1.2,color:gold,fontWeight:FontWeight.w900))]));
+  final String text;
+  const SectionTitle(this.text, {super.key});
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.only(bottom: 12),
+        child: Text(text, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w900, color: ink)),
+      );
 }
-class StepPill extends StatelessWidget {
-  final String step,title; const StepPill({super.key,required this.step,required this.title});
-  @override Widget build(BuildContext context)=>Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Container(padding:const EdgeInsets.symmetric(horizontal:11,vertical:6),decoration:BoxDecoration(color:paleLilac,borderRadius:BorderRadius.circular(30)),child:Text(step,style:const TextStyle(color:lilac,fontSize:10,fontWeight:FontWeight.w900,letterSpacing:1))),const SizedBox(height:13),Text(title,style:const TextStyle(color:ink,fontSize:23,fontWeight:FontWeight.w900))]);
+
+class StepHeading extends StatelessWidget {
+  final String step;
+  final String title;
+  const StepHeading({super.key, required this.step, required this.title});
+  @override
+  Widget build(BuildContext context) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Container(padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
+            decoration: BoxDecoration(color: goldPale, border: Border.all(color: line), borderRadius: BorderRadius.circular(30)),
+            child: Text(step, style: const TextStyle(color: goldDark, fontSize: 10, fontWeight: FontWeight.w900, letterSpacing: 1))),
+        const SizedBox(height: 13),
+        Text(title, style: const TextStyle(color: ink, fontSize: 23, fontWeight: FontWeight.w900)),
+      ]);
 }
-class PrimaryButton extends StatelessWidget {
-  final String text; final VoidCallback onTap; const PrimaryButton({super.key,required this.text,required this.onTap});
-  @override Widget build(BuildContext context)=>SizedBox(height:54,child:FilledButton(onPressed:onTap,style:FilledButton.styleFrom(backgroundColor:lilac,foregroundColor:Colors.white,shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(17))),child:Text(text,style:const TextStyle(fontWeight:FontWeight.w900,fontSize:15))));
+
+class GoldButton extends StatelessWidget {
+  final String text;
+  final bool loading;
+  final VoidCallback onPressed;
+  const GoldButton({super.key, required this.text, required this.onPressed, this.loading = false});
+  @override
+  Widget build(BuildContext context) => SizedBox(
+        height: 54,
+        child: FilledButton(
+          onPressed: loading ? null : onPressed,
+          style: FilledButton.styleFrom(
+            backgroundColor: goldDark,
+            foregroundColor: Colors.white,
+            disabledBackgroundColor: gold.withValues(alpha: .45),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          ),
+          child: loading
+              ? const SizedBox(width: 21, height: 21, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+              : Text(text, style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 15)),
+        ),
+      );
 }
+
 class MenuTile extends StatelessWidget {
-  final IconData icon; final String title; final Color color; final VoidCallback? onTap;
-  const MenuTile({super.key,required this.icon,required this.title,required this.color,this.onTap});
-  @override Widget build(BuildContext context)=>Material(color:Colors.white,borderRadius:BorderRadius.circular(20),child:InkWell(onTap:onTap??()=>notice(context,'Esta função ficará disponível em uma próxima etapa.'),borderRadius:BorderRadius.circular(20),child:Padding(padding:const EdgeInsets.all(14),child:Column(crossAxisAlignment:CrossAxisAlignment.start,mainAxisAlignment:MainAxisAlignment.spaceBetween,children:[Container(width:43,height:43,decoration:BoxDecoration(color:color,borderRadius:BorderRadius.circular(14)),child:Icon(icon,color:ink,size:23)),Text(title,style:const TextStyle(color:ink,fontWeight:FontWeight.w800,fontSize:13,height:1.2))]))));
+  final IconData icon;
+  final String title;
+  final VoidCallback onTap;
+  const MenuTile({super.key, required this.icon, required this.title, required this.onTap});
+  @override
+  Widget build(BuildContext context) => Material(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(19),
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(19),
+          child: Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(border: Border.all(color: line), borderRadius: BorderRadius.circular(19)),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+              Container(width: 42, height: 42, decoration: BoxDecoration(color: goldPale, borderRadius: BorderRadius.circular(13)),
+                  child: Icon(icon, color: goldDark, size: 22)),
+              Text(title, style: const TextStyle(color: ink, fontWeight: FontWeight.w800, fontSize: 13, height: 1.2)),
+            ]),
+          ),
+        ),
+      );
 }
-InputDecoration fieldDecoration(String hint,IconData icon,{Widget? suffix})=>InputDecoration(hintText:hint,hintStyle:const TextStyle(color:Color(0xFFB2AAB9),fontSize:13),prefixIcon:Icon(icon,color:muted,size:20),suffixIcon:suffix,filled:true,fillColor:Colors.white,contentPadding:const EdgeInsets.symmetric(horizontal:15,vertical:17),border:OutlineInputBorder(borderRadius:BorderRadius.circular(15),borderSide:BorderSide.none),enabledBorder:OutlineInputBorder(borderRadius:BorderRadius.circular(15),borderSide:const BorderSide(color:Color(0xFFEDE7F1))),focusedBorder:OutlineInputBorder(borderRadius:BorderRadius.circular(15),borderSide:const BorderSide(color:lilac,width:1.5)));
-void notice(BuildContext context,String message)=>ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(message),behavior:SnackBarBehavior.floating,backgroundColor:ink));
-void push(BuildContext context,Widget page)=>Navigator.push(context,MaterialPageRoute(builder:(_)=>page));
+
+class PreviewRow extends StatelessWidget {
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  const PreviewRow({super.key, required this.icon, required this.title, required this.subtitle});
+  @override
+  Widget build(BuildContext context) => Container(
+        padding: const EdgeInsets.all(15),
+        decoration: BoxDecoration(color: Colors.white, border: Border.all(color: line), borderRadius: BorderRadius.circular(17)),
+        child: Row(children: [
+          Container(width: 42, height: 42, decoration: BoxDecoration(color: goldPale, borderRadius: BorderRadius.circular(13)),
+              child: Icon(icon, color: goldDark)),
+          const SizedBox(width: 13),
+          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(title, style: const TextStyle(color: ink, fontWeight: FontWeight.w800)),
+            const SizedBox(height: 3),
+            Text(subtitle, style: const TextStyle(color: muted, fontSize: 12)),
+          ])),
+          const Icon(Icons.chevron_right, color: goldDark),
+        ]),
+      );
+}
+
+String cleanError(Object error) {
+  final text = error.toString().replaceFirst('Exception: ', '');
+  if (text.contains('email_not_found') || text.contains('INVALID_EMAIL')) return 'Confira o e-mail digitado.';
+  if (text.contains('INVALID_PASSWORD') || text.contains('invalid credentials')) return 'E-mail ou senha incorretos.';
+  if (text.contains('USER_ALREADY_EXISTS')) return 'Já existe uma conta com esse e-mail. Tente entrar.';
+  return text;
+}
+
+void showMessage(BuildContext context, String message) {
+  ScaffoldMessenger.of(context).showSnackBar(
+    SnackBar(content: Text(message), behavior: SnackBarBehavior.floating, backgroundColor: ink),
+  );
+}
