@@ -77,7 +77,7 @@ class AuthService {
         .map((entry) => entry.value)
         .join(',');
     final matches = RegExp(
-      r'((?:__Secure-)?better-auth\.session_token=[^;,\s]+)',
+      r'((?:__Secure-)?(?:better-auth|neon-auth)\.session_token=[^;,\s]+)',
     ).allMatches(raw).map((match) => match.group(1)!).toList();
     if (matches.isNotEmpty) {
       await _storage.write(key: _cookieKey, value: matches.join('; '));
@@ -233,7 +233,7 @@ class _SplashPageState extends State<SplashPage> with SingleTickerProviderStateM
           builder: (context, _) {
             final t = controller.value;
             final lift = Curves.easeOutBack.transform(((t - .48) / .28).clamp(0.0, 1.0));
-            final titleOpacity = ((t - .76) / .2).clamp(0.0, 1.0);
+            final titleOpacity = ((t - .76) / .2).clamp(0.0, 1.0).toDouble();
             return Center(
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
