@@ -23,7 +23,49 @@ class MesadaApp extends StatelessWidget {
       fontFamily: 'Roboto',
       appBarTheme: const AppBarTheme(backgroundColor: cream, foregroundColor: ink, elevation: 0),
     ),
-    home: const LoginPage(),
+    home: const SplashPage(),
+  );
+}
+
+class SplashPage extends StatefulWidget {
+  const SplashPage({super.key});
+  @override State<SplashPage> createState() => _SplashPageState();
+}
+class _SplashPageState extends State<SplashPage> with SingleTickerProviderStateMixin {
+  late final AnimationController controller;
+  @override void initState() {
+    super.initState();
+    controller = AnimationController(vsync: this, duration: const Duration(seconds: 5))..forward();
+    Future.delayed(const Duration(seconds: 5), () {
+      if (mounted) Navigator.of(context).pushReplacement(MaterialPageRoute(builder: (_) => const LoginPage()));
+    });
+  }
+  @override void dispose() { controller.dispose(); super.dispose(); }
+  @override Widget build(BuildContext context) => Scaffold(
+    backgroundColor: Colors.white,
+    body: AnimatedBuilder(animation: controller, builder: (context, _) {
+      final t = controller.value;
+      final lifting = ((t - .58) / .22).clamp(0.0, 1.0);
+      final shake = t > .38 && t < .62 ? (t * 95).remainder(2) == 0 ? 3.0 : -3.0 : 0.0;
+      final titleOpacity = ((t - .78) / .18).clamp(0.0, 1.0);
+      return Stack(alignment: Alignment.center, children: [
+        Positioned(top: 90, child: Opacity(opacity: t > .72 ? 1 : 0, child: const Text('✦     ✧       ✦', style: TextStyle(color: gold, fontSize: 25)))),
+        Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+          SizedBox(height: 150, child: Stack(alignment: Alignment.center, children: [
+            Transform.translate(offset: Offset(-76, -lifting * 42), child: Opacity(opacity: t < .08 ? 0 : 1, child: const Text('💰', style: TextStyle(fontSize: 43)))),
+            Transform.translate(offset: Offset(76, -lifting * 42), child: Opacity(opacity: t < .08 ? 0 : 1, child: const Text('💰', style: TextStyle(fontSize: 43)))),
+            Transform.translate(offset: Offset(shake, t < .2 ? 12 : (t > .58 ? -lifting * 4 : 0)), child: Transform.scale(scale: 1 + (t > .58 && t < .8 ? .04 : 0), child: const Text('🐷', style: TextStyle(fontSize: 100)))),
+            if (t > .58) Positioned(top: 0, child: Opacity(opacity: lifting, child: const Text('✨  ✨  ✨', style: TextStyle(fontSize: 24)))),
+          ])),
+          const SizedBox(height: 25),
+          Opacity(opacity: titleOpacity, child: const Column(children: [
+            Text('Mesada em Família', style: TextStyle(color: ink, fontSize: 25, fontWeight: FontWeight.w900)),
+            SizedBox(height: 7),
+            Text('CRESCENDO JUNTOS', style: TextStyle(color: gold, fontSize: 10, letterSpacing: 2.4, fontWeight: FontWeight.w800)),
+          ])),
+        ]),
+      ]);
+    }),
   );
 }
 
