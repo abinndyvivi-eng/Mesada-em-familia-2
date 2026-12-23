@@ -374,7 +374,26 @@ class _SplashPageState extends State<SplashPage> with SingleTickerProviderStateM
     final signedIn = await AuthService().hasSession();
     if (!mounted) return;
     if (signedIn) {
-      Navigator.of(context).pushReplacement(MaterialPageRoute(builder: (_) => const AdminHomePage()));
+      try {
+        final auth = AuthService();
+        final role = await auth.activeRole();
+        final organization = await auth.activeOrganization();
+        if (organization != null) {
+          await FamilyLocalData.save(
+            family: (organization['name'] ?? 'Minha família').toString(),
+            admin: 'Administrador',
+            organizationId: (organization['id'] ?? '').toString(),
+          );
+        }
+        if (!mounted) return;
+        Navigator.of(context).pushReplacement(MaterialPageRoute(
+          builder: (_) => role == 'member' ? const ChildHomePage() : const AdminHomePage(),
+        ));
+      } catch (_) {
+        await AuthService().signOut();
+        if (!mounted) return;
+        Navigator.of(context).pushReplacement(MaterialPageRoute(builder: (_) => const LoginPage()));
+      }
     } else {
       Navigator.of(context).pushReplacement(MaterialPageRoute(builder: (_) => const LoginPage()));
     }
@@ -464,7 +483,6 @@ class _LoginPageState extends State<LoginPage> {
           organizationId: (organization['id'] ?? '').toString(),
         );
       }
-      final prefs = await SharedPreferences.getInstance();
       if (!mounted) return;
       if (role == 'member') {
         Navigator.of(context).pushReplacement(MaterialPageRoute(builder: (_) => const ChildHomePage()));
@@ -750,6 +768,20 @@ class AdminDashboard extends StatelessWidget {
           const Text('Sua família em um só lugar.', style: TextStyle(color: muted)),
           const SizedBox(height: 20),
           FamilyCard(familyName: familyName),
+          const SizedBox(height: 22),
+          const SectionTitle('Ações rápidas'),
+          SizedBox(
+            height: 92,
+            child: ListView(
+              scrollDirection: Axis.horizontal,
+              children: [
+                QuickActionTile(icon: Icons.payments_outlined, label: 'Enviar mesada', onTap: () => onOpen('Enviar mesada', Icons.payments_outlined)),
+                QuickActionTile(icon: Icons.add_circle_outline, label: 'Adicionar bônus', onTap: () => onOpen('Adicionar bônus', Icons.add_circle_outline)),
+                QuickActionTile(icon: Icons.remove_circle_outline, label: 'Descontar valor', onTap: () => onOpen('Descontar valor', Icons.remove_circle_outline)),
+                QuickActionTile(icon: Icons.task_alt_rounded, label: 'Aprovar tarefas', onTap: () => onOpen('Aprovar tarefas', Icons.task_alt_rounded)),
+              ],
+            ),
+          ),
           const SizedBox(height: 24),
           const SectionTitle('Gerenciar família'),
           GridView.count(
@@ -1166,6 +1198,32 @@ class MenuTile extends StatelessWidget {
           ),
         ),
       );
+}
+
+class QuickActionTile extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+  const QuickActionTile({super.key, required this.icon, required this.label, required this.onTap});
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(right: 10),
+    child: InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(17),
+      child: Container(
+        width: 102,
+        padding: const EdgeInsets.all(11),
+        decoration: BoxDecoration(color: Colors.white, border: Border.all(color: line), borderRadius: BorderRadius.circular(17)),
+        child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+          Icon(icon, color: goldDark, size: 25),
+          const SizedBox(height: 8),
+          Text(label, textAlign: TextAlign.center, maxLines: 2,
+            style: const TextStyle(color: ink, fontWeight: FontWeight.w700, fontSize: 10.5, height: 1.15)),
+        ]),
+      ),
+    ),
+  );
 }
 
 class PreviewRow extends StatelessWidget {
