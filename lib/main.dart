@@ -211,6 +211,15 @@ class AuthService {
     return raw.whereType<Map>().map((item) => Map<String, dynamic>.from(item)).toList();
   }
 
+  Future<Map<String, dynamic>?> activeOrganization() async {
+    final result = await _request('organization/list', body: {}, authenticated: true);
+    final raw = result['organizations'] ?? result['data'];
+    if (raw is List && raw.isNotEmpty && raw.first is Map) {
+      return Map<String, dynamic>.from(raw.first as Map);
+    }
+    return null;
+  }
+
   Future<String> activeRole() async {
     final result = await _request('organization/get-active-member', body: {}, authenticated: true);
     final member = result['member'] ?? result['data'] ?? result;
@@ -282,8 +291,6 @@ class AuthService {
       } catch (_) {}
       rethrow;
     }
-    // As chamadas temporárias não gravam a sessão da criança no aparelho do administrador.
-    await _storage.write(key: _cookieKey, value: adminCookie);
   }
 
   Future<bool> hasSession() async {
@@ -447,7 +454,16 @@ class _LoginPageState extends State<LoginPage> {
     setState(() => loading = true);
     try {
       await AuthService().signIn(email: email.text, password: password.text);
-      final role = await AuthService().activeRole();
+      final auth = AuthService();
+      final role = await auth.activeRole();
+      final organization = await auth.activeOrganization();
+      if (organization != null) {
+        await FamilyLocalData.save(
+          family: (organization['name'] ?? 'Minha família').toString(),
+          admin: email.text.trim(),
+          organizationId: (organization['id'] ?? '').toString(),
+        );
+      }
       final prefs = await SharedPreferences.getInstance();
       if (!mounted) return;
       if (role == 'member') {
