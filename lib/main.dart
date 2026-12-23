@@ -127,6 +127,7 @@ class AuthService {
       'name': name,
       'email': email.trim().toLowerCase(),
       'password': password,
+      'callbackURL': 'https://ep-wild-dawn-bnxdu2ps.neonauth.c-10.us-east-2.aws.neon.tech/',
     });
     final cookie = await _cookie();
     if (cookie == null || cookie.isEmpty) {
