@@ -108,9 +108,10 @@ class AuthService {
       body: jsonEncode(body),
     );
     await _saveCookie(response);
-    final decoded = response.body.isEmpty
-        ? <String, dynamic>{}
-        : (jsonDecode(response.body) as Map<String, dynamic>);
+    final rawDecoded = response.body.isEmpty ? <String, dynamic>{} : jsonDecode(response.body);
+    final decoded = rawDecoded is Map<String, dynamic>
+        ? rawDecoded
+        : <String, dynamic>{'data': rawDecoded};
     if (response.statusCode < 200 || response.statusCode >= 300) {
       final message = decoded['message'] ?? decoded['error'] ?? 'Não foi possível concluir o acesso.';
       throw Exception(message.toString());
