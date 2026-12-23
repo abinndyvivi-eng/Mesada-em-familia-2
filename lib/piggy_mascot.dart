@@ -163,7 +163,22 @@ class _PiggyPainter extends CustomPainter {
     canvas.drawPath(bag, Paint()..color = brown..style = PaintingStyle.stroke..strokeWidth = 3.5..strokeJoin = StrokeJoin.round);
     final tie = Paint()..color = gold..strokeWidth = 4..strokeCap = StrokeCap.round;
     canvas.drawLine(const Offset(-10, -23), const Offset(10, -23), tie);
-    final coin = TextPainter(text: const TextSpan(text: 'R$', style: TextStyle(color: brown, fontSize: 17, fontWeight: FontWeight.w900)), textDirection: TextDirection.ltr);
+    final coin = TextPainter(text: const TextSpan(text: r'R, style: TextStyle(color: brown, fontSize: 17, fontWeight: FontWeight.w900)), textDirection: TextDirection.ltr);
+    coin.layout(); coin.paint(canvas, Offset(-coin.width / 2, -5));
+    canvas.restore();
+  }
+
+  void _star(Canvas canvas, Offset c, double r, Paint p) {
+    canvas.drawLine(Offset(c.dx, c.dy-r), Offset(c.dx, c.dy+r), p);
+    canvas.drawLine(Offset(c.dx-r, c.dy), Offset(c.dx+r, c.dy), p);
+    canvas.drawLine(Offset(c.dx-r*.65, c.dy-r*.65), Offset(c.dx+r*.65, c.dy+r*.65), p);
+    canvas.drawLine(Offset(c.dx-r*.65, c.dy+r*.65), Offset(c.dx+r*.65, c.dy-r*.65), p);
+  }
+
+  @override
+  bool shouldRepaint(covariant _PiggyPainter oldDelegate) => oldDelegate.progress != progress;
+}
+, style: TextStyle(color: brown, fontSize: 17, fontWeight: FontWeight.w900)), textDirection: TextDirection.ltr);
     coin.layout(); coin.paint(canvas, Offset(-coin.width / 2, -5));
     canvas.restore();
   }
