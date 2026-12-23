@@ -166,6 +166,126 @@ class AuthService {
     }
   }
 
+
+  String _sessionCookieFrom(http.Response response) {
+    final raw = response.headers.entries
+        .where((entry) => entry.key.toLowerCase() == 'set-cookie')
+        .map((entry) => entry.value).join(',');
+    final matches = RegExp(
+      r'((?:__Secure-)?(?:better-auth|neon-auth)\.session_token=[^;,\s]+)',
+    ).allMatches(raw).map((match) => match.group(1)!).toList();
+    return matches.join('; ');
+  }
+
+  Future<Map<String, dynamic>> _ephemeralRequest(
+    String path, {
+    required Map<String, dynamic> body,
+    String? cookie,
+  }) async {
+    final headers = <String, String>{
+      'Content-Type': 'application/json',
+      'Origin': 'https://ep-wild-dawn-bnxdu2ps.neonauth.c-10.us-east-2.aws.neon.tech',
+    };
+    if (cookie != null && cookie.isNotEmpty) headers['Cookie'] = cookie;
+    final response = await http.post(Uri.parse('$baseUrl/$path'),
+        headers: headers, body: jsonEncode(body));
+    final decoded = response.body.isEmpty
+        ? <String, dynamic>{}
+        : (jsonDecode(response.body) as Map<String, dynamic>);
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      final message = decoded['message'] ?? decoded['error'] ?? 'Não foi possível concluir o cadastro.';
+      throw Exception(message.toString());
+    }
+    return {
+      'data': decoded,
+      'cookie': _sessionCookieFrom(response),
+    };
+  }
+
+  Future<List<Map<String, dynamic>>> listFamilyMembers(String organizationId) async {
+    final result = await _request('organization/list-members', body: {
+      'query': {'organizationId': organizationId, 'limit': 100, 'offset': 0},
+    }, authenticated: true);
+    final raw = result['members'] ?? result['data']?['members'] ?? result['data'];
+    if (raw is! List) return [];
+    return raw.whereType<Map>().map((item) => Map<String, dynamic>.from(item)).toList();
+  }
+
+  Future<String> activeRole() async {
+    final result = await _request('organization/get-active-member', body: {}, authenticated: true);
+    final member = result['member'] ?? result['data'] ?? result;
+    if (member is Map) return (member['role'] ?? 'member').toString();
+    return 'member';
+  }
+
+  Future<void> createFamilyMember({
+    required String name,
+    required String email,
+    required String password,
+    required String organizationId,
+    required bool isAdministrator,
+  }) async {
+    final adminCookie = await _cookie();
+    if (adminCookie == null || adminCookie.isEmpty) {
+      throw Exception('Sua sessão terminou. Entre novamente.');
+    }
+
+    final members = await listFamilyMembers(organizationId);
+    final adminCount = members.where((member) {
+      final role = (member['role'] ?? member['member']?['role'] ?? '').toString();
+      return role == 'owner' || role == 'admin';
+    }).length;
+    if (isAdministrator && adminCount >= 2) {
+      throw Exception('Esta família já possui os 2 administradores permitidos.');
+    }
+
+    final role = isAdministrator ? 'admin' : 'member';
+    final invite = await _request('organization/invite-member', body: {
+      'email': email.trim().toLowerCase(),
+      'role': role,
+      'organizationId': organizationId,
+    }, authenticated: true);
+    final invitation = invite['invitation'];
+    final invitationId = invite['id'] ??
+        (invitation is Map ? invitation['id'] : null) ??
+        invite['data']?['id'];
+    if (invitationId == null) {
+      throw Exception('O convite foi criado, mas não recebemos o identificador para concluir o acesso.');
+    }
+
+    try {
+      final signup = await _ephemeralRequest('sign-up/email', body: {
+        'name': name.trim(),
+        'email': email.trim().toLowerCase(),
+        'password': password,
+        'callbackURL': 'https://ep-wild-dawn-bnxdu2ps.neonauth.c-10.us-east-2.aws.neon.tech/',
+      });
+      var memberCookie = signup['cookie']?.toString() ?? '';
+      if (memberCookie.isEmpty) {
+        final signin = await _ephemeralRequest('sign-in/email', body: {
+          'email': email.trim().toLowerCase(),
+          'password': password,
+        });
+        memberCookie = signin['cookie']?.toString() ?? '';
+      }
+      if (memberCookie.isEmpty) {
+        throw Exception('A conta foi criada, mas o Neon não retornou uma sessão para concluir o vínculo.');
+      }
+      await _ephemeralRequest('organization/accept-invitation', body: {
+        'invitationId': invitationId.toString(),
+      }, cookie: memberCookie);
+    } catch (_) {
+      try {
+        await _request('organization/cancel-invitation', body: {
+          'invitationId': invitationId.toString(),
+        }, authenticated: true);
+      } catch (_) {}
+      rethrow;
+    }
+    // As chamadas temporárias não gravam a sessão da criança no aparelho do administrador.
+    await _storage.write(key: _cookieKey, value: adminCookie);
+  }
+
   Future<bool> hasSession() async {
     final cookie = await _cookie();
     if (cookie == null || cookie.isEmpty) return false;
@@ -327,8 +447,14 @@ class _LoginPageState extends State<LoginPage> {
     setState(() => loading = true);
     try {
       await AuthService().signIn(email: email.text, password: password.text);
+      final role = await AuthService().activeRole();
+      final prefs = await SharedPreferences.getInstance();
       if (!mounted) return;
-      Navigator.of(context).pushReplacement(MaterialPageRoute(builder: (_) => const AdminHomePage()));
+      if (role == 'member') {
+        Navigator.of(context).pushReplacement(MaterialPageRoute(builder: (_) => const ChildHomePage()));
+      } else {
+        Navigator.of(context).pushReplacement(MaterialPageRoute(builder: (_) => const AdminHomePage()));
+      }
     } catch (error) {
       if (mounted) showMessage(context, cleanError(error));
     } finally {
@@ -525,6 +651,7 @@ class _AdminHomePageState extends State<AdminHomePage> {
   int selected = 0;
   String family = 'Minha família';
   String admin = 'Administrador';
+  String awaitableOrganizationId = '';
 
   @override
   void initState() {
@@ -534,7 +661,9 @@ class _AdminHomePageState extends State<AdminHomePage> {
 
   Future<void> _load() async {
     final values = await Future.wait([FamilyLocalData.familyName(), FamilyLocalData.adminName()]);
-    if (mounted) setState(() { family = values[0]; admin = values[1]; });
+    final prefs = await SharedPreferences.getInstance();
+    final orgId = prefs.getString('organization_id') ?? '';
+    if (mounted) setState(() { family = values[0]; admin = values[1]; awaitableOrganizationId = orgId; _currentOrganizationId = orgId; });
   }
 
   Future<void> _logout() async {
@@ -575,7 +704,17 @@ class _AdminHomePageState extends State<AdminHomePage> {
     );
   }
 
-  void _openSection(String title, IconData icon) {
+  Future<void> _openSection(String title, IconData icon) async {
+    if (title == 'Adicionar filho' || title == 'Adicionar administrador') {
+      await Navigator.push(context, MaterialPageRoute(
+        builder: (_) => AddFamilyMemberPage(
+          organizationId: awaitableOrganizationId,
+          isAdministrator: title == 'Adicionar administrador',
+        ),
+      ));
+      if (mounted) setState(() {});
+      return;
+    }
     Navigator.push(context, MaterialPageRoute(builder: (_) => SectionPreviewPage(title: title, icon: icon)));
   }
 }
@@ -608,6 +747,49 @@ class AdminDashboard extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 23),
+          const SectionTitle('Membros da família'),
+          FutureBuilder<List<Map<String, dynamic>>>(
+            future: AuthService().listFamilyMembers(_organizationId(context)),
+            builder: (context, snapshot) {
+              if (snapshot.connectionState == ConnectionState.waiting) {
+                return const Padding(padding: EdgeInsets.all(18), child: Center(child: CircularProgressIndicator(color: goldDark)));
+              }
+              final members = snapshot.data ?? [];
+              final children = members.where((m) {
+                final role = (m['role'] ?? m['member']?['role'] ?? '').toString();
+                return role == 'member';
+              }).toList();
+              if (children.isEmpty) {
+                return Container(
+                  padding: const EdgeInsets.all(18),
+                  decoration: BoxDecoration(color: Colors.white, border: Border.all(color: line), borderRadius: BorderRadius.circular(18)),
+                  child: const Text('Ainda não há crianças cadastradas. Use “Adicionar filho” para começar.', style: TextStyle(color: muted, height: 1.4)),
+                );
+              }
+              return Column(children: children.map((m) {
+                final user = m['user'] is Map ? m['user'] as Map : const {};
+                final memberName = (user['name'] ?? m['name'] ?? 'Membro da família').toString();
+                final memberEmail = (user['email'] ?? '').toString();
+                return Padding(
+                  padding: const EdgeInsets.only(bottom: 9),
+                  child: Container(
+                    padding: const EdgeInsets.all(14),
+                    decoration: BoxDecoration(color: Colors.white, border: Border.all(color: line), borderRadius: BorderRadius.circular(17)),
+                    child: Row(children: [
+                      const CircleAvatar(backgroundColor: goldPale, child: Icon(Icons.child_care_rounded, color: goldDark)),
+                      const SizedBox(width: 12),
+                      Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        Text(memberName, style: const TextStyle(color: ink, fontWeight: FontWeight.w800)),
+                        if (memberEmail.isNotEmpty) Text(memberEmail, style: const TextStyle(color: muted, fontSize: 11)),
+                      ])),
+                      const Icon(Icons.verified_rounded, color: goldDark, size: 19),
+                    ]),
+                  ),
+                );
+              }).toList());
+            },
+          ),
+          const SizedBox(height: 23),
           const SectionTitle('Dinheiro e conquistas'),
           GridView.count(
             shrinkWrap: true, physics: const NeverScrollableScrollPhysics(),
@@ -623,6 +805,145 @@ class AdminDashboard extends StatelessWidget {
           ),
         ],
       );
+}
+
+
+String _organizationId(BuildContext context) {
+  // O identificador da organização é carregado localmente após o primeiro acesso.
+  return _currentOrganizationId;
+}
+String _currentOrganizationId = '';
+
+class AddFamilyMemberPage extends StatefulWidget {
+  final String organizationId;
+  final bool isAdministrator;
+  const AddFamilyMemberPage({super.key, required this.organizationId, required this.isAdministrator});
+  @override
+  State<AddFamilyMemberPage> createState() => _AddFamilyMemberPageState();
+}
+
+class _AddFamilyMemberPageState extends State<AddFamilyMemberPage> {
+  final name = TextEditingController();
+  final email = TextEditingController();
+  final password = TextEditingController();
+  final confirm = TextEditingController();
+  bool loading = false;
+  bool showPassword = false;
+
+  @override
+  void dispose() {
+    name.dispose(); email.dispose(); password.dispose(); confirm.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    if ([name.text, email.text, password.text, confirm.text].any((v) => v.trim().isEmpty)) {
+      showMessage(context, 'Preencha todos os campos.');
+      return;
+    }
+    if (!email.text.trim().contains('@')) {
+      showMessage(context, 'Digite um e-mail válido.');
+      return;
+    }
+    if (password.text.length < 8) {
+      showMessage(context, 'A senha precisa ter pelo menos 8 caracteres.');
+      return;
+    }
+    if (password.text != confirm.text) {
+      showMessage(context, 'As senhas não coincidem.');
+      return;
+    }
+    if (widget.organizationId.isEmpty) {
+      showMessage(context, 'Não encontramos a família desta conta. Saia e entre novamente.');
+      return;
+    }
+    setState(() => loading = true);
+    try {
+      await AuthService().createFamilyMember(
+        name: name.text, email: email.text, password: password.text,
+        organizationId: widget.organizationId, isAdministrator: widget.isAdministrator,
+      );
+      if (!mounted) return;
+      showMessage(context, widget.isAdministrator ? 'Segundo administrador cadastrado!' : 'Criança cadastrada com sucesso!');
+      Navigator.pop(context, true);
+    } catch (error) {
+      if (mounted) showMessage(context, cleanError(error));
+    } finally {
+      if (mounted) setState(() => loading = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final title = widget.isAdministrator ? 'Adicionar administrador' : 'Adicionar filho';
+    return Scaffold(
+      appBar: AppBar(title: Text(title, style: const TextStyle(fontWeight: FontWeight.w800))),
+      body: ListView(
+        padding: const EdgeInsets.fromLTRB(22, 18, 22, 30),
+        children: [
+          Container(
+            padding: const EdgeInsets.all(18),
+            decoration: BoxDecoration(color: goldPale, border: Border.all(color: line), borderRadius: BorderRadius.circular(20)),
+            child: Row(children: [
+              Icon(widget.isAdministrator ? Icons.admin_panel_settings_outlined : Icons.child_care_rounded, color: goldDark, size: 30),
+              const SizedBox(width: 12),
+              Expanded(child: Text(widget.isAdministrator
+                ? 'Cadastre o segundo responsável da família. Cada família pode ter no máximo 2 administradores.'
+                : 'Crie o acesso individual da criança. Ela entrará usando o e-mail e a senha definidos aqui.',
+                style: const TextStyle(color: ink, height: 1.4, fontSize: 13))),
+            ]),
+          ),
+          const SizedBox(height: 24),
+          const FieldLabel('Nome completo'),
+          TextField(controller: name, textCapitalization: TextCapitalization.words, decoration: const InputDecoration(hintText: 'Nome da pessoa', prefixIcon: Icon(Icons.person_outline, color: goldDark))),
+          const SizedBox(height: 16),
+          const FieldLabel('E-mail de acesso'),
+          TextField(controller: email, keyboardType: TextInputType.emailAddress, autocorrect: false, decoration: const InputDecoration(hintText: 'pessoa@exemplo.com', prefixIcon: Icon(Icons.mail_outline, color: goldDark))),
+          const SizedBox(height: 16),
+          const FieldLabel('Senha inicial'),
+          TextField(controller: password, obscureText: !showPassword, decoration: InputDecoration(hintText: 'Mínimo de 8 caracteres', prefixIcon: const Icon(Icons.lock_outline, color: goldDark), suffixIcon: IconButton(onPressed: () => setState(() => showPassword = !showPassword), icon: Icon(showPassword ? Icons.visibility_off_outlined : Icons.visibility_outlined, color: muted)))),
+          const SizedBox(height: 16),
+          const FieldLabel('Confirmar senha'),
+          TextField(controller: confirm, obscureText: true, decoration: const InputDecoration(hintText: 'Digite a senha novamente', prefixIcon: Icon(Icons.lock_outline, color: goldDark))),
+          const SizedBox(height: 25),
+          GoldButton(text: widget.isAdministrator ? 'Cadastrar administrador' : 'Cadastrar criança', loading: loading, onPressed: _save),
+        ],
+      ),
+    );
+  }
+}
+
+
+class ChildHomePage extends StatelessWidget {
+  const ChildHomePage({super.key});
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const BrandMini(), actions: [
+      IconButton(icon: const Icon(Icons.logout, color: goldDark), onPressed: () async {
+        await AuthService().signOut();
+        if (context.mounted) Navigator.of(context).pushAndRemoveUntil(MaterialPageRoute(builder: (_) => const LoginPage()), (route) => false);
+      }),
+    ]),
+    body: ListView(padding: const EdgeInsets.all(20), children: [
+      const Text('Olá! Que bom ter você aqui.', style: TextStyle(color: ink, fontSize: 24, fontWeight: FontWeight.w900)),
+      const SizedBox(height: 6),
+      const Text('Seu cantinho para acompanhar suas conquistas.', style: TextStyle(color: muted)),
+      const SizedBox(height: 22),
+      Container(padding: const EdgeInsets.all(22), decoration: BoxDecoration(color: goldPale, border: Border.all(color: line), borderRadius: BorderRadius.circular(22)), child: const Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text('MINHA MESADA', style: TextStyle(color: goldDark, fontSize: 11, letterSpacing: 1.3, fontWeight: FontWeight.w900)),
+        SizedBox(height: 8),
+        Text('Bem-vindo(a)!', style: TextStyle(color: ink, fontSize: 23, fontWeight: FontWeight.w900)),
+        SizedBox(height: 5),
+        Text('Seu saldo e suas atividades aparecerão aqui.', style: TextStyle(color: muted)),
+      ])),
+      const SizedBox(height: 18),
+      const PreviewRow(icon: Icons.checklist_rounded, title: 'Minhas tarefas', subtitle: 'Acompanhe sua rotina'),
+      const SizedBox(height: 10),
+      const PreviewRow(icon: Icons.receipt_long_outlined, title: 'Meu extrato', subtitle: 'Veja suas movimentações'),
+      const SizedBox(height: 10),
+      const PreviewRow(icon: Icons.pets_outlined, title: 'Meu mascote', subtitle: 'Personalize seu companheiro'),
+    ]),
+  );
 }
 
 class ActivitiesPreviewPage extends StatelessWidget {
