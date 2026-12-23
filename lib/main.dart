@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'piggy_mascot.dart';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -274,13 +275,7 @@ class _SplashPageState extends State<SplashPage> with SingleTickerProviderStateM
                     offset: Offset(0, -lift * 10),
                     child: Transform.scale(
                       scale: 0.92 + (lift * .08),
-                      child: Image.asset(
-                        'assets/images/porquinho-original.webp',
-                        width: 270,
-                        height: 225,
-                        fit: BoxFit.contain,
-                        errorBuilder: (context, error, stackTrace) => const SizedBox(width: 270, height: 225),
-                      ),
+                      child: PiggyMascot(size: const Size(270, 225), progress: t),
                     ),
                   ),
                   const SizedBox(height: 20),
@@ -736,13 +731,7 @@ class BrandMark extends StatelessWidget {
   const BrandMark({super.key});
   @override
   Widget build(BuildContext context) => Column(children: [
-        Image.asset(
-          'assets/images/porquinho-original.webp',
-          width: 190,
-          height: 155,
-          fit: BoxFit.contain,
-          errorBuilder: (context, error, stackTrace) => const SizedBox(width: 190, height: 155),
-        ),
+        const PiggyMascot(size: Size(190, 155)),
         const SizedBox(height: 7),
         const Text('Mesada em Família', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w900, color: ink)),
         const Text('CRESCENDO JUNTOS', style: TextStyle(letterSpacing: 2, fontSize: 9, color: goldDark, fontWeight: FontWeight.w800)),
