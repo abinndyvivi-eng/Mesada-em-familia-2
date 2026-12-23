@@ -89,7 +89,11 @@ class AuthService {
     required Map<String, dynamic> body,
     bool authenticated = false,
   }) async {
-    final headers = <String, String>{'Content-Type': 'application/json'};
+    final headers = <String, String>{
+      'Content-Type': 'application/json',
+      // Better Auth exige uma origem explícita em fluxos com callbackURL relativo.
+      'Origin': 'https://ep-wild-dawn-bnxdu2ps.neonauth.c-10.us-east-2.aws.neon.tech',
+    };
     if (authenticated) {
       final cookie = await _cookie();
       if (cookie == null || cookie.isEmpty) {
@@ -166,7 +170,10 @@ class AuthService {
     try {
       final response = await http.get(
         Uri.parse('$baseUrl/get-session'),
-        headers: {'Cookie': cookie},
+        headers: {
+          'Cookie': cookie,
+          'Origin': 'https://ep-wild-dawn-bnxdu2ps.neonauth.c-10.us-east-2.aws.neon.tech',
+        },
       );
       if (response.statusCode == 200 && response.body.isNotEmpty && response.body != 'null') {
         final data = jsonDecode(response.body);
@@ -184,7 +191,11 @@ class AuthService {
       try {
         await http.post(
           Uri.parse('$baseUrl/sign-out'),
-          headers: {'Cookie': cookie, 'Content-Type': 'application/json'},
+          headers: {
+            'Cookie': cookie,
+            'Content-Type': 'application/json',
+            'Origin': 'https://ep-wild-dawn-bnxdu2ps.neonauth.c-10.us-east-2.aws.neon.tech',
+          },
           body: '{}',
         );
       } catch (_) {}
@@ -268,6 +279,7 @@ class _SplashPageState extends State<SplashPage> with SingleTickerProviderStateM
                         width: 270,
                         height: 225,
                         fit: BoxFit.contain,
+                        errorBuilder: (context, error, stackTrace) => const SizedBox(width: 270, height: 225),
                       ),
                     ),
                   ),
@@ -724,7 +736,13 @@ class BrandMark extends StatelessWidget {
   const BrandMark({super.key});
   @override
   Widget build(BuildContext context) => Column(children: [
-        Image.asset('assets/images/porquinho-original.webp', width: 190, height: 155, fit: BoxFit.contain),
+        Image.asset(
+          'assets/images/porquinho-original.webp',
+          width: 190,
+          height: 155,
+          fit: BoxFit.contain,
+          errorBuilder: (context, error, stackTrace) => const SizedBox(width: 190, height: 155),
+        ),
         const SizedBox(height: 7),
         const Text('Mesada em Família', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w900, color: ink)),
         const Text('CRESCENDO JUNTOS', style: TextStyle(letterSpacing: 2, fontSize: 9, color: goldDark, fontWeight: FontWeight.w800)),
