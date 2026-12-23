@@ -18,6 +18,10 @@ jobs:
           channel: stable
       - name: Generate native Android and iOS folders
         run: flutter create --platforms=android,ios --project-name mesada_em_familia --org br.com.mesadaemfamilia .
+      - name: Generate mascot launcher icons
+        run: |
+          python3 -m pip install --user Pillow
+          python3 tools/generate_icon.py
       - name: Install dependencies
         run: flutter pub get
       - name: Analyze
@@ -51,6 +55,10 @@ jobs:
           channel: stable
       - name: Generate native Android and iOS folders
         run: flutter create --platforms=android,ios --project-name mesada_em_familia --org br.com.mesadaemfamilia .
+      - name: Generate mascot launcher icons
+        run: |
+          python3 -m pip install --user Pillow
+          python3 tools/generate_icon.py
       - name: Install dependencies
         run: flutter pub get
       - name: Analyze
