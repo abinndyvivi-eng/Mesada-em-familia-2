@@ -1,3 +1,4 @@
+// Fluxos de família autenticados pelo Neon Auth.
 import 'dart:convert';
 import 'piggy_mascot.dart';
 
