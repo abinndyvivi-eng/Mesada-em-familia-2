@@ -1,4 +1,5 @@
 name: Flutter checks
+run-name: Build instalável do Mesada em Família
 
 on:
   push:
