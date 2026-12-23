@@ -829,31 +829,31 @@ class AdminDashboard extends StatelessWidget {
                 return const Padding(padding: EdgeInsets.all(18), child: Center(child: CircularProgressIndicator(color: goldDark)));
               }
               final members = snapshot.data ?? [];
-              final children = members.where((m) {
-                final role = (m['role'] ?? m['member']?['role'] ?? '').toString();
-                return role == 'member';
-              }).toList();
-              if (children.isEmpty) {
+              if (members.isEmpty) {
                 return Container(
                   padding: const EdgeInsets.all(18),
                   decoration: BoxDecoration(color: Colors.white, border: Border.all(color: line), borderRadius: BorderRadius.circular(18)),
-                  child: const Text('Ainda não há crianças cadastradas. Use “Adicionar filho” para começar.', style: TextStyle(color: muted, height: 1.4)),
+                  child: const Text('Ainda não há outros membros cadastrados. Use as opções acima para adicionar alguém.', style: TextStyle(color: muted, height: 1.4)),
                 );
               }
-              return Column(children: children.map((m) {
+              return Column(children: members.map((m) {
                 final user = m['user'] is Map ? m['user'] as Map : const {};
+                final role = (m['role'] ?? m['member']?['role'] ?? 'member').toString();
                 final memberName = (user['name'] ?? m['name'] ?? 'Membro da família').toString();
                 final memberEmail = (user['email'] ?? '').toString();
+                final isAdmin = role == 'owner' || role == 'admin';
+                final memberRole = role == 'owner' ? 'Administrador principal' : role == 'admin' ? 'Segundo administrador' : 'Criança';
                 return Padding(
                   padding: const EdgeInsets.only(bottom: 9),
                   child: Container(
                     padding: const EdgeInsets.all(14),
                     decoration: BoxDecoration(color: Colors.white, border: Border.all(color: line), borderRadius: BorderRadius.circular(17)),
                     child: Row(children: [
-                      const CircleAvatar(backgroundColor: goldPale, child: Icon(Icons.child_care_rounded, color: goldDark)),
+                      CircleAvatar(backgroundColor: goldPale, child: Icon(isAdmin ? Icons.person_outline_rounded : Icons.child_care_rounded, color: goldDark)),
                       const SizedBox(width: 12),
                       Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                         Text(memberName, style: const TextStyle(color: ink, fontWeight: FontWeight.w800)),
+                        Text(memberRole, style: const TextStyle(color: goldDark, fontSize: 11, fontWeight: FontWeight.w700)),
                         if (memberEmail.isNotEmpty) Text(memberEmail, style: const TextStyle(color: muted, fontSize: 11)),
                       ])),
                       const Icon(Icons.verified_rounded, color: goldDark, size: 19),
