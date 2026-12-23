@@ -18,10 +18,14 @@ jobs:
           channel: stable
       - name: Generate native Android and iOS folders
         run: flutter create --platforms=android,ios --project-name mesada_em_familia --org br.com.mesadaemfamilia .
+      - name: Set up isolated Python for icon generation
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
       - name: Generate mascot launcher icons
         run: |
-          python3 -m venv .venv
-          .venv/bin/pip install Pillow
+          python -m venv .venv
+          .venv/bin/python -m pip install --upgrade pip Pillow
           .venv/bin/python tools/generate_icon.py
       - name: Install dependencies
         run: flutter pub get
@@ -67,3 +71,9 @@ jobs:
         run: flutter analyze --no-fatal-infos
       - name: Build iOS simulator app
         run: flutter build ios --simulator --no-codesign
+      - name: Save iOS simulator build for verification
+        uses: actions/upload-artifact@v4
+        with:
+          name: mesada-em-familia-ios-simulator
+          path: build/ios/iphonesimulator/Runner.app
+          if-no-files-found: error
