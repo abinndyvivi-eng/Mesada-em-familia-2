@@ -33,7 +33,8 @@ class _PiggyPainter extends CustomPainter {
     const dark = Color(0xff71451f);
     const cream = Color(0xffffe4ad);
     const pink = Color(0xffffc7ba);
-    final lift = 5 * math.sin(progress.clamp(0.0, 1.0) * math.pi);
+    final t = progress.clamp(0.0, 1.0).toDouble();
+    final lift = 10 * math.sin(t * math.pi * 2).abs();
     oval(48,216,144,12,const Color(0x44705a83));
     oval(66,186,38,30,gold);
     oval(136,186,38,30,gold);
@@ -66,6 +67,15 @@ class _PiggyPainter extends CustomPainter {
     }
     oval(42,77-lift,17,16,cream);
     oval(181,77-lift,17,16,cream);
+    // Pequenos brilhos aparecem quando o mascote termina o movimento.
+    if (t > 0.55 && t < 1.0) {
+      final glow = math.sin(((t - 0.55) / 0.45) * math.pi);
+      for (final point in [const Offset(22, 98), const Offset(215, 99), const Offset(120, 24)]) {
+        final radius = 6.0 * glow;
+        line(point.dx - radius, point.dy, point.dx + radius, point.dy, gold, 2);
+        line(point.dx, point.dy - radius, point.dx, point.dy + radius, gold, 2);
+      }
+    }
     canvas.restore();
   }
   @override
