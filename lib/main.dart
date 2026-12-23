@@ -178,6 +178,31 @@ class AuthService {
     return matches.join('; ');
   }
 
+  Future<Map<String, dynamic>> _getRequest(
+    String path, {
+    Map<String, String> query = const {},
+    bool authenticated = false,
+  }) async {
+    final headers = <String, String>{
+      'Origin': 'https://ep-wild-dawn-bnxdu2ps.neonauth.c-10.us-east-2.aws.neon.tech',
+    };
+    if (authenticated) {
+      final cookie = await _cookie();
+      if (cookie == null || cookie.isEmpty) throw Exception('Sua sessão terminou. Entre novamente.');
+      headers['Cookie'] = cookie;
+    }
+    final uri = Uri.parse('$baseUrl/$path').replace(queryParameters: query.isEmpty ? null : query);
+    final response = await http.get(uri, headers: headers);
+    await _saveCookie(response);
+    final rawDecoded = response.body.isEmpty ? <String, dynamic>{} : jsonDecode(response.body);
+    final decoded = rawDecoded is Map<String, dynamic> ? rawDecoded : <String, dynamic>{'data': rawDecoded};
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      final message = decoded['message'] ?? decoded['error'] ?? 'Não foi possível carregar os dados da família.';
+      throw Exception(message.toString());
+    }
+    return decoded;
+  }
+
   Future<Map<String, dynamic>> _ephemeralRequest(
     String path, {
     required Map<String, dynamic> body,
@@ -204,8 +229,8 @@ class AuthService {
   }
 
   Future<List<Map<String, dynamic>>> listFamilyMembers(String organizationId) async {
-    final result = await _request('organization/list-members', body: {
-      'query': {'organizationId': organizationId, 'limit': 100, 'offset': 0},
+    final result = await _getRequest('organization/list-members', query: {
+      'organizationId': organizationId, 'limit': '100', 'offset': '0',
     }, authenticated: true);
     final raw = result['members'] ?? result['data']?['members'] ?? result['data'];
     if (raw is! List) return [];
@@ -213,7 +238,7 @@ class AuthService {
   }
 
   Future<Map<String, dynamic>?> activeOrganization() async {
-    final result = await _request('organization/list', body: {}, authenticated: true);
+    final result = await _getRequest('organization/list', authenticated: true);
     final raw = result['organizations'] ?? result['data'];
     if (raw is List && raw.isNotEmpty && raw.first is Map) {
       return Map<String, dynamic>.from(raw.first as Map);
@@ -222,7 +247,7 @@ class AuthService {
   }
 
   Future<String> activeRole() async {
-    final result = await _request('organization/get-active-member', body: {}, authenticated: true);
+    final result = await _getRequest('organization/get-active-member', authenticated: true);
     final member = result['member'] ?? result['data'] ?? result;
     if (member is Map) return (member['role'] ?? 'member').toString();
     return 'member';
